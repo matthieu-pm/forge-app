@@ -9,7 +9,7 @@ use forge_core::{
         runtime::{
             Context, Continuation, ConversationFence, DeliveryFrame, DeliveryPhase,
             DeliveryReceipt, DrainBoundary, Error, Events, HandoffPlan, IntentReceipt,
-            ManagedSession, OpenDelivery, Preparation, QueuedInput, Runtime,
+            ManagedSession, OpenDelivery, Preparation, QueuedInput, Runtime, StartDisposition,
         },
     },
     canonical::javascript_stringify,
@@ -653,8 +653,10 @@ impl Stream {
                 return Err(FAILED);
             }
             if !recovering {
+                if cursor.run_id != run {
+                    cursor.previous_run_id = None;
+                }
                 cursor.run_id = run;
-                cursor.previous_run_id = None;
                 cursor.deadline_ms = self.context.deadline_ms;
             }
             cursor
@@ -1115,6 +1117,22 @@ impl Runtime for NativeRuntime {
     }
     fn supports_delivery_queue(&self) -> bool {
         true
+    }
+    async fn fence_start(&self, context: &Context) -> Result<StartDisposition, Error> {
+        let conversation = Uuid::parse_str(&context.thread_id).map_err(|_| FAILED)?;
+        let run = Uuid::parse_str(&context.run_id).map_err(|_| FAILED)?;
+        let token = self.0.transport.channel(context, true)?;
+        let response = self
+            .post(
+                &format!("/native/v1/runs/{run}/start-fence"),
+                &token,
+                json!({"conversationId":conversation,"deadline":context.deadline_ms}),
+                context.correlation_id.as_deref(),
+                &context.run_id,
+            )
+            .await
+            .map_err(|_| FAILED)?;
+        serde_json::from_value(response["disposition"].clone()).map_err(|_| FAILED)
     }
     async fn enqueue_input(
         &self,

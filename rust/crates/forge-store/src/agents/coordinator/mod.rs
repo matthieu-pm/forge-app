@@ -16,7 +16,7 @@ mod hosted;
 mod local;
 mod loop_binding;
 mod selection;
-pub use hosted::{Hosted, RunSession};
+pub use hosted::{Hosted, RecoveryTarget, RunSession, WakeStatus};
 pub use local::PreparedLocal;
 pub(crate) use loop_binding::LoopBinding;
 pub const CODEX_LOCAL_CONNECTION_ID: &str = "00000000-0000-4000-8000-000000000099";
@@ -63,8 +63,8 @@ impl Service {
             return Err(StoreError::Forbidden);
         }
         let actor = current_actor(&mut tx, actor).await?;
-        if self.loop_binding.is_some() && !self.bound_loop(&actor) {
-            return Err(StoreError::Forbidden);
+        if self.loop_binding.is_some() {
+            self.check_loop_claim(&mut tx, &actor).await?;
         }
         if !actor.has_scope(scope) {
             return Err(StoreError::Forbidden);
@@ -99,7 +99,7 @@ impl Service {
         .bind(&actor.workspace_id)
         .fetch_optional(&mut **tx)
         .await?;
-        let thread = threads::get_in(tx, &actor.workspace_id, id)
+        let mut thread = threads::get_in(tx, &actor.workspace_id, id)
             .await?
             .filter(|t| t.created_by_user_id == actor.user_id)
             .ok_or_else(thread_missing)?;
@@ -123,6 +123,7 @@ impl Service {
                 return Err(StoreError::Forbidden);
             }
         }
+        delivery::project_threads(tx, std::slice::from_mut(&mut thread)).await?;
         Ok(thread)
     }
     async fn owned_run(
@@ -179,7 +180,8 @@ impl Service {
     }
     pub async fn list_threads(&self, actor: &Actor) -> Result<Vec<Thread>, StoreError> {
         let (mut tx, actor) = self.begin(actor, ApiScope::AgentsRead, false).await?;
-        let result = threads::list_in(&mut tx, &actor.workspace_id, &actor.user_id).await?;
+        let mut result = threads::list_in(&mut tx, &actor.workspace_id, &actor.user_id).await?;
+        delivery::project_threads(&mut tx, &mut result).await?;
         tx.commit().await?;
         Ok(result)
     }
@@ -215,9 +217,10 @@ impl Service {
             last_activity_at: Some(self.time()),
             ..Default::default()
         };
-        let thread = threads::update_in(&mut tx, &actor.workspace_id, id, &patch)
+        let mut thread = threads::update_in(&mut tx, &actor.workspace_id, id, &patch)
             .await?
             .ok_or_else(thread_missing)?;
+        delivery::project_threads(&mut tx, std::slice::from_mut(&mut thread)).await?;
         tx.commit().await?;
         Ok(thread)
     }

@@ -61,6 +61,10 @@ async fn run() -> Result<(), &'static str> {
         };
         let agents = agents::Settings::configured(database.clone(), storage, &env)
             .map_err(|_| "INVALID_CONFIGURATION")?;
+        agents
+            .verify_hosted_schema()
+            .await
+            .map_err(|_| "HOSTED_SCHEMA_UNAVAILABLE")?;
         let mut service = Service::new(database, options);
         service.agents = Some(Arc::new(agents.coordinator));
         loop {

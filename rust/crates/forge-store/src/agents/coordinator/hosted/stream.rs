@@ -62,6 +62,31 @@ pub(super) fn context(
     epoch: i32,
     correlation: Option<String>,
 ) -> runtime::Context {
+    let checkpoint = Arc::new(Checkpoint {
+        service: service.clone(),
+        actor: actor.clone(),
+        run: run.id,
+        epoch,
+        expected: tokio::sync::Mutex::new(thread.runtime_session_id.clone()),
+    });
+    context_with_checkpoint(
+        actor,
+        thread,
+        run,
+        service.run_deadline(run),
+        correlation,
+        checkpoint,
+    )
+}
+
+pub(super) fn context_with_checkpoint(
+    actor: &Actor,
+    thread: &Thread,
+    run: &Run,
+    deadline_ms: i64,
+    correlation: Option<String>,
+    checkpoint: Arc<dyn runtime::Checkpoint>,
+) -> runtime::Context {
     runtime::Context {
         thread_id: thread.id.to_string(),
         run_id: run.id.to_string(),
@@ -75,16 +100,10 @@ pub(super) fn context(
             .as_str()
             .unwrap()
             .into(),
-        deadline_ms: service.run_deadline(run),
+        deadline_ms,
         runtime_session_id: thread.runtime_session_id.clone(),
         correlation_id: correlation,
-        checkpoint: Arc::new(Checkpoint {
-            service: service.clone(),
-            actor: actor.clone(),
-            run: run.id,
-            epoch,
-            expected: tokio::sync::Mutex::new(thread.runtime_session_id.clone()),
-        }),
+        checkpoint,
     }
 }
 struct State {

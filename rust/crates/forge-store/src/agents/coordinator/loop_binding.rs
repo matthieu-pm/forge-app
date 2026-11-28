@@ -10,6 +10,9 @@ pub(crate) struct LoopBinding {
     pub thread_id: Uuid,
     pub agent_run_id: Uuid,
     pub deadline_ms: i64,
+    pub started_at: DateTime<Utc>,
+    pub lease_at: DateTime<Utc>,
+    pub claim_ended: tokio::sync::watch::Receiver<()>,
 }
 impl Service {
     pub(crate) fn for_loop(&self, mut binding: LoopBinding) -> Self {
@@ -43,6 +46,48 @@ impl Service {
             && actor.user_id == forge_core::loops::principal_id(&binding.loop_id.to_string())
             && scope.loop_id == binding.loop_id.to_string()
             && scope.run_id == binding.run_id.to_string()
+    }
+    pub(super) async fn check_loop_claim(
+        &self,
+        tx: &mut JournalTransaction,
+        actor: &Actor,
+    ) -> Result<(), StoreError> {
+        let binding = self.loop_binding.as_ref().ok_or(StoreError::Forbidden)?;
+        if !self.bound_loop(actor) || binding.claim_ended.has_changed().is_err() {
+            return Err(StoreError::Forbidden);
+        }
+        let cancelling = actor
+            .loop_scope
+            .as_ref()
+            .is_some_and(|scope| scope.cancelling);
+        let deadline = if cancelling {
+            binding
+                .lease_at
+                .timestamp_millis()
+                .saturating_add(forge_core::loops::CANCEL_SETTLEMENT_MS)
+        } else {
+            binding.deadline_ms
+        };
+        if self.time().timestamp_millis() >= deadline {
+            return Err(StoreError::LoopPolicy("UNCERTAIN_EXECUTION_TIMEOUT"));
+        }
+        sqlx::query(
+            "SELECT id FROM loop_runs
+             WHERE id=$1 AND workspace_id=$2 AND loop_id=$3 AND thread_id=$4
+               AND agent_run_id=$5 AND state='running' AND started_at=$6 AND lease_at=$7
+             FOR SHARE",
+        )
+        .bind(binding.run_id)
+        .bind(&binding.workspace_id)
+        .bind(binding.loop_id)
+        .bind(binding.thread_id)
+        .bind(binding.agent_run_id)
+        .bind(binding.started_at)
+        .bind(binding.lease_at)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(StoreError::Forbidden)?;
+        Ok(())
     }
     pub(super) fn bound_loop_thread(&self, actor: &Actor, id: Uuid) -> bool {
         self.bound_loop(actor)

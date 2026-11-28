@@ -8,6 +8,7 @@ use forge_core::agents::{
     runtime::{
         Checkpoint, Context, DeliveryFrame, DeliveryReceipt, DrainBoundary, Error, HandoffPlan,
         Identity, IntentState, ManagedSession, OpenDelivery, Preparation, QueuedInput, Runtime,
+        StartDisposition,
     },
     tokens::{Kind, mint},
 };
@@ -596,5 +597,156 @@ async fn cancelled_successor_is_fully_drained_before_an_older_queued_reply_resum
         .await
         .unwrap();
     assert!(f.store.load(&channel(&b)).await.unwrap().cancelled);
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn uncertain_start_fence_prevents_late_admission_and_recognizes_admitted_runs() {
+    let f = Fixture::new(Mode::Finish, false).await;
+    let runtime = NativeRuntime::new(f.options()).unwrap();
+    let saved = Arc::new(Saved::default());
+    let mut run = context(saved.clone());
+    let start = || OpenDelivery::Start {
+        message: "Remember marigold.".into(),
+        attachments: vec![],
+    };
+    for _ in 0..2 {
+        assert_eq!(
+            runtime.fence_start(&run).await.unwrap(),
+            StartDisposition::Prevented
+        );
+    }
+    assert!(runtime.open_delivery(run.clone(), start()).await.is_err());
+    assert_eq!(f.script.models.load(Ordering::SeqCst), 0);
+    run.run_id = Uuid::new_v4().to_string();
+    drain(
+        runtime.open_delivery(run.clone(), start()).await.unwrap(),
+        &saved,
+    )
+    .await;
+    assert_eq!(
+        runtime.fence_start(&run).await.unwrap(),
+        StartDisposition::Admitted
+    );
+    let mut foreign = run.clone();
+    foreign.identity.user_id = "another-user".into();
+    assert!(runtime.fence_start(&foreign).await.is_err());
+    assert_eq!(f.script.models.load(Ordering::SeqCst), 1);
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn late_approval_receives_an_immutable_cancellation_receipt() {
+    let f = Fixture::new(Mode::MixedRequired, false).await;
+    let runtime = NativeRuntime::new(f.options()).unwrap();
+    let saved = Arc::new(Saved::default());
+    let run = context(saved.clone());
+    let turn = drain(
+        runtime
+            .open_delivery(
+                run.clone(),
+                OpenDelivery::Start {
+                    message: "Make two changes".into(),
+                    attachments: vec![],
+                },
+            )
+            .await
+            .unwrap(),
+        &saved,
+    )
+    .await;
+    let decision = input(&run, approvals(&turn.events)[0], true);
+    runtime
+        .acknowledge_drained(&run, &turn.boundary)
+        .await
+        .unwrap();
+    let mut successor = run.clone();
+    successor.run_id = Uuid::new_v4().to_string();
+    successor.runtime_session_id = Some(saved.last());
+    let newer = drain(
+        runtime
+            .open_delivery(
+                successor.clone(),
+                OpenDelivery::Start {
+                    message: "yes".into(),
+                    attachments: vec![],
+                },
+            )
+            .await
+            .unwrap(),
+        &saved,
+    )
+    .await;
+    runtime
+        .acknowledge_drained(&successor, &newer.boundary)
+        .await
+        .unwrap();
+    runtime.cancel(&run.run_id, None, Some(&run)).await.unwrap();
+    let receipt = runtime.enqueue_input(&run, &decision).await.unwrap();
+    assert_eq!(receipt.state, IntentState::Cancelled);
+    let replay = runtime.enqueue_input(&run, &decision).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.sequence, receipt.sequence);
+    let invalid = input(&run, Uuid::new_v4(), true);
+    assert!(runtime.enqueue_input(&run, &invalid).await.is_err());
+    assert_eq!(f.script.effects.load(Ordering::SeqCst), 0);
+    let other = f.store.load(&channel(&successor)).await.unwrap();
+    assert!(!other.cancelled);
+    assert_eq!(other.boundary.unwrap(), newer.boundary);
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn expired_admitted_turn_is_drained_without_another_model_call() {
+    let f = Fixture::new(Mode::Stall, false).await;
+    let runtime = NativeRuntime::new(f.options()).unwrap();
+    let saved = Arc::new(Saved::default());
+    let mut run = context(saved.clone());
+    run.deadline_ms = chrono::Utc::now().timestamp_millis() + 5_000;
+    let session = runtime
+        .open_delivery(
+            run.clone(),
+            OpenDelivery::Start {
+                message: "Stall".into(),
+                attachments: vec![],
+            },
+        )
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(4), f.script.began.notified())
+        .await
+        .unwrap();
+    drop(session);
+    let remaining = (run.deadline_ms - chrono::Utc::now().timestamp_millis()).max(0) as u64;
+    tokio::time::sleep(std::time::Duration::from_millis(remaining + 10)).await;
+    run.runtime_session_id = Some(saved.last());
+    let expired = drain(
+        runtime
+            .open_delivery(
+                run.clone(),
+                OpenDelivery::Recover {
+                    input_generation: 0,
+                },
+            )
+            .await
+            .unwrap(),
+        &saved,
+    )
+    .await;
+    assert_eq!(
+        expired.boundary.delivery.phase,
+        forge_core::agents::runtime::DeliveryPhase::Failed
+    );
+    assert!(
+        expired
+            .events
+            .iter()
+            .any(|event| event["type"] == "run.failed")
+    );
+    runtime
+        .acknowledge_drained(&run, &expired.boundary)
+        .await
+        .unwrap();
+    assert_eq!(f.script.models.load(Ordering::SeqCst), 1);
     f.shutdown().await;
 }

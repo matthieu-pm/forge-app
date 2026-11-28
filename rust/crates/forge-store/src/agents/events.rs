@@ -105,6 +105,26 @@ pub(crate) async fn list_run_in(
     .map(checked)
     .collect()
 }
+/// Read one bounded page for a subscriber attached to a particular delivery.
+pub(crate) async fn delivery_page(
+    conn: &mut PgConnection,
+    run: Uuid,
+    after: i32,
+    through: Option<i32>,
+) -> Result<Vec<Event>, StoreError> {
+    sqlx::query_as(&format!(
+        "SELECT {COLUMNS} FROM agent_events WHERE run_id=$1 AND sequence>$2 AND sequence<=$3 ORDER BY sequence LIMIT 64"
+    ))
+    .bind(run)
+    .bind(after)
+    .bind(through.unwrap_or(i32::MAX))
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(checked)
+    .collect()
+}
+
 pub async fn list_thread(
     db: &Database,
     thread: Uuid,

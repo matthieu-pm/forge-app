@@ -104,12 +104,16 @@ impl Service {
         }
         let now = self.time();
         run.started_at = Some(run.started_at.unwrap_or(now));
-        run.lease_at = Some(now);
+        // A concurrent cancellation may replace a running claim. Distinguish
+        // its lease even when both workers observe the same clock tick.
+        run.lease_at = Some(run.lease_at.map_or(now, |previous| {
+            now.max(previous + chrono::Duration::microseconds(1))
+        }));
         tx.prepare().await?;
         sqlx::query("UPDATE loop_runs SET state='running',started_at=$2,lease_at=$3 WHERE id=$1")
             .bind(run.id)
             .bind(run.started_at)
-            .bind(now)
+            .bind(run.lease_at)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -222,13 +226,17 @@ impl Service {
         }
         .await;
         let mut tx = self.database.begin().await?;
-        let latest: Option<Value> = sqlx::query_scalar(
-            "SELECT pending_decision FROM loop_runs WHERE id=$1 AND state='running' FOR UPDATE",
+        let Some(latest): Option<Option<Value>> = sqlx::query_scalar(
+            "SELECT pending_decision FROM loop_runs WHERE id=$1 AND state='running' AND lease_at=$2 FOR UPDATE",
         )
         .bind(run.id)
+        .bind(run.lease_at)
         .fetch_optional(&mut *tx)
-        .await?
-        .unwrap_or(None);
+        .await? else {
+            // A replacement claim or expiry already owns settlement.
+            tx.commit().await?;
+            return Ok(Some(run.id));
+        };
         tx.prepare().await?;
         match result {
             Ok(result) => {

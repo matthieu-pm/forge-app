@@ -1,5 +1,5 @@
 //! Scheduled agent-file retention. Successful freshness advances only after all
-//! three sweeps have settled, including any per-object failures.
+//! sweeps have settled, including any per-object failures.
 use super::files::Service;
 use crate::StoreError;
 pub use crate::retention::Report;
@@ -12,10 +12,11 @@ pub async fn run(
 ) -> Result<Report, StoreError> {
     // Await every independent sweep even if another one fails; cancellation of
     // still-running cleanup must not escape the scheduled process's lifetime.
-    let (artifacts, attachments, uploads) = tokio::join!(
+    let (artifacts, attachments, uploads, starts) = tokio::join!(
         files.sweep_artifacts(before, 1000),
         files.sweep_attachments(before, 1000),
-        uploads.sweep(before, 1000)
+        uploads.sweep(before, 1000),
+        super::delivery::redact_expired_starts(&files.database, before.timestamp_millis(), 1000)
     );
     let result = (|| {
         let artifacts = artifacts?;
@@ -30,7 +31,7 @@ pub async fn run(
             .ok_or(StoreError::InvalidInput)?
             .len();
         Ok::<_, StoreError>(Report {
-            count: artifacts.deleted + attachments.deleted + count,
+            count: artifacts.deleted + attachments.deleted + count + starts?,
             failures: artifacts.failures.len() + attachments.failures.len() + failures,
         })
     })();

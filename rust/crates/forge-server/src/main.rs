@@ -11,7 +11,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|_| "127.0.0.1:3100".into())
         .parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;
-    let state = if let Ok(connection) = std::env::var("DATABASE_URL") {
+    let (state, hosted) = if let Ok(connection) = std::env::var("DATABASE_URL") {
         let secret = std::env::var("BETTER_AUTH_SECRET")
             .map_err(|_| "BETTER_AUTH_SECRET is required when DATABASE_URL is configured.")?;
         let url = std::env::var("BETTER_AUTH_URL")
@@ -49,6 +49,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             storage.clone(),
             &environment,
         )?;
+        agents.verify_hosted_schema().await?;
+        let hosted = agents.coordinator.hosted.clone();
         let billing = forge_server::billing::Settings::configured(database.clone(), &environment)?;
         let state = AppState::configured_database(database, settings, mailer)
             .with_billing(billing)
@@ -69,28 +71,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::env::var("FORGE_SLA_JOBS_ENABLED").as_deref() == Ok("true"),
                 std::env::var("CRON_SECRET").unwrap_or_default(),
             );
-        if let Some(client) = forge_server::oauth_provider::ChatGptClient::from_environment()
-            .map_err(|_| "OAuth configuration is invalid.")?
+        let state = if let Some(client) =
+            forge_server::oauth_provider::ChatGptClient::from_environment()
+                .map_err(|_| "OAuth configuration is invalid.")?
         {
             state.with_chatgpt(client)
         } else {
             state
-        }
+        };
+        (state, hosted)
     } else {
-        AppState::default()
+        (AppState::default(), None)
     };
     eprintln!(
         "Forge Rust {} listening on {}",
         forge_core::VERSION,
         listener.local_addr()?
     );
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     axum::serve(
         listener,
         forge_server::router_with_state(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(async {
-        if let Err(error) = tokio::signal::ctrl_c().await {
-            eprintln!("Unable to install shutdown signal handler: {error}");
+    .with_graceful_shutdown(async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => (),
+            _ = terminate.recv() => (),
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+        if let Some(hosted) = hosted {
+            hosted.shutdown().await;
         }
     })
     .await?;

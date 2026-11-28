@@ -139,6 +139,62 @@ impl AgentFixture {
             .with_agents(settings),
         );
     }
+    async fn configure_native(&mut self, native: &native_runtime_support::Fixture) -> Arc<Hosted> {
+        forge_store::agents::delivery::install(&self.f.pool)
+            .await
+            .unwrap();
+        let env = std::collections::HashMap::from([
+            ("FORGE_RUST_AGENT_TRANSPORT".into(), "native".into()),
+            (
+                "FORGE_NATIVE_AGENT_RUNTIME_URL".into(),
+                native.origin.to_string(),
+            ),
+            (
+                "FORGE_AGENT_CHANNEL_SECRET".into(),
+                native_runtime_support::SECRET.into(),
+            ),
+            ("FORGE_AGENT_LOCAL_INGEST_SECRET".into(), SECRET.into()),
+            ("FORGE_AGENT_CAPABILITY_SECRET".into(), SECRET.into()),
+            ("FORGE_AGENT_MODEL_ACCESS_SECRET".into(), SECRET.into()),
+            ("OPENAI_API_KEY".into(), "fixture-managed-key".into()),
+            ("FORGE_MANAGED_OPENAI_MODELS".into(), "gpt-5".into()),
+        ]);
+        let settings = forge_server::agents::Settings::configured(
+            self.f.database.clone(),
+            forge_server::files::storage::Storage::local(&self.dir).unwrap(),
+            &env,
+        )
+        .unwrap();
+        settings.verify_hosted_schema().await.unwrap();
+        let hosted = settings.coordinator.hosted.as_ref().unwrap().clone();
+        self.service = settings.coordinator.clone();
+        self.f.app = forge_server::router_with_state(
+            AppState::configured_database(
+                self.f.database.clone(),
+                AuthSettings::new(SECRET.into(), ORIGIN).unwrap(),
+                None,
+            )
+            .with_agents(settings),
+        );
+        hosted
+    }
+    async fn delivery_text(&self, response: axum::response::Response, thread: &str) -> String {
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(45),
+            response.into_body().collect(),
+        )
+        .await;
+        let Ok(body) = result else {
+            let stage: Option<String> =
+                sqlx::query_scalar("SELECT stage FROM forge_hosted.threads WHERE thread_id=$1")
+                    .bind(Uuid::parse_str(thread).unwrap())
+                    .fetch_optional(&self.f.pool)
+                    .await
+                    .unwrap();
+            panic!("The managed stream did not finish; last database stage {stage:?}");
+        };
+        String::from_utf8(body.unwrap().to_bytes().to_vec()).unwrap()
+    }
     async fn thread(&self) -> String {
         let (s, _, v) = self
             .f
@@ -835,36 +891,7 @@ async fn configured_native_transport_runs_successive_public_agent_turns_through_
     ] {
         let native = native_runtime_support::Fixture::new(mode, false).await;
         let mut f = AgentFixture::new().await;
-        let env = std::collections::HashMap::from([
-            ("FORGE_RUST_AGENT_TRANSPORT".into(), "native".into()),
-            (
-                "FORGE_NATIVE_AGENT_RUNTIME_URL".into(),
-                native.origin.to_string(),
-            ),
-            (
-                "FORGE_AGENT_CHANNEL_SECRET".into(),
-                native_runtime_support::SECRET.into(),
-            ),
-            ("FORGE_AGENT_LOCAL_INGEST_SECRET".into(), SECRET.into()),
-            ("FORGE_AGENT_CAPABILITY_SECRET".into(), SECRET.into()),
-            ("FORGE_AGENT_MODEL_ACCESS_SECRET".into(), SECRET.into()),
-            ("OPENAI_API_KEY".into(), "fixture-managed-key".into()),
-            ("FORGE_MANAGED_OPENAI_MODELS".into(), "gpt-5".into()),
-        ]);
-        let settings = forge_server::agents::Settings::configured(
-            f.f.database.clone(),
-            forge_server::files::storage::Storage::local(&f.dir).unwrap(),
-            &env,
-        )
-        .unwrap();
-        f.f.app = forge_server::router_with_state(
-            AppState::configured_database(
-                f.f.database.clone(),
-                AuthSettings::new(SECRET.into(), ORIGIN).unwrap(),
-                None,
-            )
-            .with_agents(settings),
-        );
+        f.configure_native(&native).await;
         let thread = f.thread().await;
         for message in ["Remember marigold.", "What is the marker?"] {
             let response = f
@@ -880,8 +907,7 @@ async fn configured_native_transport_runs_successive_public_agent_turns_through_
                 )
                 .await;
             assert_eq!(response.status(), StatusCode::OK);
-            let bytes = response.into_body().collect().await.unwrap().to_bytes();
-            let text = String::from_utf8_lossy(&bytes);
+            let text = f.delivery_text(response, &thread).await;
             if matches!(mode, native_runtime_support::Mode::Budget)
                 && message == "What is the marker?"
             {
@@ -900,8 +926,7 @@ async fn configured_native_transport_runs_successive_public_agent_turns_through_
                     )
                     .await;
                 assert_eq!(response.status(), StatusCode::OK);
-                let bytes = response.into_body().collect().await.unwrap().to_bytes();
-                let resumed = String::from_utf8_lossy(&bytes);
+                let resumed = f.delivery_text(response, &thread).await;
                 assert!(resumed.contains("event: approval.resolved"), "{resumed}");
                 assert!(resumed.contains("event: run.completed"), "{resumed}");
                 assert!(resumed.contains("The marker is marigold."));
@@ -972,5 +997,220 @@ async fn configured_native_transport_runs_successive_public_agent_turns_through_
             );
         }
         native.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn managed_agent_keeps_persisting_after_the_browser_drops_and_recovers_after_restart() {
+    let native =
+        native_runtime_support::Fixture::new(native_runtime_support::Mode::Finish, true).await;
+    let mut f = AgentFixture::new().await;
+    let mut hosted = f.configure_native(&native).await;
+    // First drop only the subscriber. Then also stop and replace the app host
+    // while the private runtime has an admitted model turn in flight.
+    for restart in [false, true] {
+        let thread = f.thread().await;
+        let thread_id = Uuid::parse_str(&thread).unwrap();
+        native.script.pause_next_model.store(true, Ordering::SeqCst);
+        let response = f.raw("POST", "/api/agent/runs", Some(&f.cookie), &[("origin", ORIGIN)], Body::from(
+            json!({"threadId":thread,"selectionMode":"auto","message":"Remember marigold."}).to_string(),
+        )).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        drop(response);
+        tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            native.script.model_paused.notified(),
+        )
+        .await
+        .unwrap();
+        if restart {
+            hosted.shutdown().await;
+            hosted = f.configure_native(&native).await;
+            let reader = Actor {
+                scopes: Some(vec![forge_core::actor::ApiScope::AgentsRead]),
+                ..f.actor.clone()
+            };
+            assert!(f.service.thread_events(&reader, thread_id).await.is_ok());
+            assert!(matches!(
+                f.service
+                    .wake_managed(
+                        &reader,
+                        forge_store::agents::coordinator::RecoveryTarget::Thread(thread_id)
+                    )
+                    .await,
+                Err(forge_store::StoreError::Forbidden)
+            ));
+            let (status, _, _) =
+                f.f.request(
+                    "GET",
+                    &format!("/api/agent/threads/{thread}/events"),
+                    None,
+                    None,
+                )
+                .await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
+        native.script.release_model.notify_one();
+        let path = format!("/api/agent/threads/{thread}/events");
+        tokio::time::timeout(std::time::Duration::from_secs(40), async {
+            loop {
+                if restart {
+                    let (status, headers, _) = f.f.request("GET", &path, Some(&f.cookie), None).await;
+                    assert_eq!(status, StatusCode::OK);
+                    assert_eq!(headers["cache-control"], "no-store");
+                }
+                let (completed, messages): (i64, i64) = sqlx::query_as(
+                    "SELECT count(*) FILTER (WHERE type='run.completed'), count(*) FILTER (WHERE type='assistant.message') FROM agent_events WHERE thread_id=$1"
+                ).bind(thread_id).fetch_one(&f.f.pool).await.unwrap();
+                if completed > 0 {
+                    assert_eq!((completed, messages), (1, 1));
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+        }).await.expect("the durable app stream must settle");
+    }
+    assert_eq!(native.script.models.load(Ordering::SeqCst), 2);
+    hosted.shutdown().await;
+    native.shutdown().await;
+}
+
+#[tokio::test]
+async fn older_approval_is_accepted_once_while_a_newer_run_is_active() {
+    let native =
+        native_runtime_support::Fixture::new(native_runtime_support::Mode::MixedRequired, false)
+            .await;
+    let mut f = AgentFixture::new().await;
+    let hosted = f.configure_native(&native).await;
+    let thread = f.thread().await;
+    let thread_id = Uuid::parse_str(&thread).unwrap();
+    let turn = |message: &str| {
+        Body::from(json!({"threadId":thread,"selectionMode":"auto","message":message}).to_string())
+    };
+    let initial = f
+        .raw(
+            "POST",
+            "/api/agent/runs",
+            Some(&f.cookie),
+            &[("origin", ORIGIN)],
+            turn("Remember marigold and make two changes"),
+        )
+        .await;
+    assert_eq!(initial.status(), StatusCode::OK);
+    let events = f.delivery_text(initial, &thread).await;
+    assert!(events.contains("event: approval.requested"), "{events}");
+    let decisions: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT a.id,a.run_id FROM agent_approvals a JOIN agent_runs r ON r.id=a.run_id WHERE r.thread_id=$1 AND a.capability_id='teams.update' ORDER BY a.requested_at,a.id"
+    ).bind(thread_id).fetch_all(&f.f.pool).await.unwrap();
+    assert_eq!(decisions.len(), 2);
+    let original = decisions[0].1;
+    native.script.pause_next_model.store(true, Ordering::SeqCst);
+    let active = f
+        .raw(
+            "POST",
+            "/api/agent/runs",
+            Some(&f.cookie),
+            &[("origin", ORIGIN)],
+            turn("yes"),
+        )
+        .await;
+    assert_eq!(active.status(), StatusCode::OK);
+    drop(active);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        native.script.model_paused.notified(),
+    )
+    .await
+    .unwrap();
+    for (approval, decision) in [
+        (decisions[0].0, "approved"),
+        (decisions[0].0, "approved"),
+        (decisions[1].0, "denied"),
+    ] {
+        let response = f
+            .raw(
+                "POST",
+                &format!("/api/agent/approvals/{approval}"),
+                Some(&f.cookie),
+                &[("origin", ORIGIN)],
+                Body::from(json!({"decision":decision}).to_string()),
+            )
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        drop(response);
+    }
+    let (resolutions,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM agent_events WHERE run_id=$1 AND type='approval.resolved'",
+    )
+    .bind(original)
+    .fetch_one(&f.f.pool)
+    .await
+    .unwrap();
+    assert_eq!(resolutions, 2);
+    let overlapping = f
+        .raw(
+            "POST",
+            "/api/agent/runs",
+            Some(&f.cookie),
+            &[("origin", ORIGIN)],
+            turn("Start another turn"),
+        )
+        .await;
+    assert!(!overlapping.status().is_success());
+    hosted.shutdown().await;
+    let hosted = f.configure_native(&native).await;
+    native.script.release_model.notify_one();
+    let path = format!("/api/agent/runs/{original}/events");
+    tokio::time::timeout(std::time::Duration::from_secs(45), async {
+        loop {
+            let (status, _, events) = f.f.request("GET", &path, Some(&f.cookie), None).await;
+            assert_eq!(status, StatusCode::OK);
+            if events
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|event| event["type"] == "run.completed")
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("accepted decisions must survive a host restart");
+    let models = native.script.model_runs.lock().unwrap().clone();
+    assert_eq!(models.first().unwrap().0, original.to_string());
+    assert_eq!(models.last().unwrap().0, original.to_string());
+    assert!(models.iter().any(|(run, _)| run != &original.to_string()));
+    assert_eq!(native.script.effects.load(Ordering::SeqCst), 0);
+    hosted.shutdown().await;
+    native.shutdown().await;
+}
+
+#[tokio::test]
+async fn hosted_schema_operator_installs_and_verifies_the_selected_app_database() {
+    let connection = std::env::var("FORGE_RUST_TEST_DATABASE_URL").unwrap();
+    let target = url::Url::parse(&connection).unwrap();
+    assert_eq!(target.host_str(), Some("127.0.0.1"));
+    assert_eq!(target.path(), "/postgres");
+    assert_eq!(target.username(), "forge_rust_test");
+    for command in ["migrate", "migrate", "verify"] {
+        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_forge-hosted"))
+            .arg(command)
+            .env_clear()
+            .env("DATABASE_URL", &connection)
+            .env("FORGE_ENVIRONMENT", "development")
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            json!({"command":command,"schema":"forge_hosted","ok":true})
+        );
     }
 }

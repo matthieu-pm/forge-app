@@ -76,12 +76,28 @@ impl Service {
         actor: &Actor,
         id: Uuid,
         epoch: i32,
-        mut event: Value,
+        event: Value,
     ) -> Result<Option<Event>, StoreError> {
         let Some((mut tx, actor, thread, mut run)) = self.phase(actor, id, epoch, true).await?
         else {
             return Ok(None);
         };
+        let persisted = self
+            .persist_event_in(&mut tx, &actor, &thread, &mut run, event, false)
+            .await?;
+        tx.commit().await?;
+        Ok(persisted)
+    }
+    pub(super) async fn persist_event_in(
+        &self,
+        tx: &mut JournalTransaction,
+        actor: &Actor,
+        thread: &Thread,
+        run: &mut Run,
+        mut event: Value,
+        managed: bool,
+    ) -> Result<Option<Event>, StoreError> {
+        let id = run.id;
         contracts::safe_payload(&event["payload"]).map_err(|_| StoreError::InvalidInput)?;
         event["threadId"] = json!(thread.id);
         event["runId"] = json!(id);
@@ -93,6 +109,27 @@ impl Service {
             return Err(StoreError::Forbidden);
         }
         let source = event["sourceEventId"].as_str().unwrap();
+        let kind = event["type"].as_str().ok_or(StoreError::InvalidInput)?;
+        if managed
+            && match run.state {
+                RunState::Cancelled | RunState::Failed => matches!(
+                    kind,
+                    "run.cancelled"
+                        | "run.failed"
+                        | "run.completed"
+                        | "run.waiting"
+                        | "approval.requested"
+                ),
+                RunState::Completed => {
+                    matches!(kind, "run.completed" | "run.waiting" | "approval.requested")
+                }
+                _ => false,
+            }
+        {
+            // Checkpoints still advance for suppressed state receipts. A new
+            // activation reopens the run before its own frames can arrive.
+            return Ok(None);
+        }
         if event["type"] == "approval.requested" {
             let mut payload = contracts::runtime_approval(event["payload"].clone(), false)
                 .map_err(|_| StoreError::InvalidInput)?;
@@ -106,22 +143,21 @@ impl Service {
             if payload.get("expiresAt").is_none() {
                 payload["expiresAt"] = json!(iso(self.time() + chrono::Duration::minutes(5)));
             }
-            let (event, _) = self.request_approval(&mut tx, &actor, id, payload).await?;
-            tx.commit().await?;
+            let (event, _) = self.request_approval(tx, actor, id, payload).await?;
             return Ok(Some(event));
         }
         // Only the canonical approval service can resolve human decisions.
         if event["type"] == "approval.resolved" {
             return Err(StoreError::Forbidden);
         }
-        if let Some(existing) = events::existing(&mut tx, id, source).await? {
-            if existing.kind == "run.completed" && event["type"] == "run.completed" {
+        if let Some(existing) = events::existing(tx, id, source).await? {
+            if !managed && existing.kind == "run.completed" && event["type"] == "run.completed" {
                 // A partial required-input reply can complete the delivery while
                 // retaining pending session input. A later canonical reply
                 // reopens the same run; its stable completion receipt must still
                 // settle that new delivery without recounting any usage.
                 runs::update_in(
-                    &mut tx,
+                    tx,
                     id,
                     &RunPatch {
                         state: Some(RunState::Completed),
@@ -132,7 +168,7 @@ impl Service {
                 )
                 .await?;
                 threads::update_in(
-                    &mut tx,
+                    tx,
                     &actor.workspace_id,
                     thread.id,
                     &ThreadPatch {
@@ -142,11 +178,10 @@ impl Service {
                 )
                 .await?;
             }
-            tx.commit().await?;
             return Ok(Some(existing));
         }
         if event["type"] == "run.usage" {
-            add_usage(&mut run, &event["payload"])?;
+            add_usage(run, &event["payload"])?;
             for (used, key, code, message) in [
                 (
                     run.input_tokens,
@@ -161,18 +196,23 @@ impl Service {
                     "The run reached its output-token limit.",
                 ),
             ] {
-                if self.controls[key]
-                    .as_i64()
-                    .is_some_and(|limit| i64::from(used) > limit)
+                if (!managed || !matches!(run.state, RunState::Cancelled | RunState::Failed))
+                    && self.controls[key]
+                        .as_i64()
+                        .is_some_and(|limit| i64::from(used) > limit)
                 {
                     return Err(error(code, message));
                 }
             }
         }
-        let persisted = events::append_in(&mut tx, event).await?;
+        let persisted = events::append_in(tx, event).await?;
         match persisted.kind.as_str() {
-            "run.waiting" => run.state = RunState::WaitingForApproval,
-            "run.cancelled" | "run.failed" | "run.completed" => {
+            "run.waiting" if !managed || !terminal(run.state) => {
+                run.state = RunState::WaitingForApproval
+            }
+            "run.cancelled" | "run.failed" | "run.completed"
+                if !managed || !matches!(run.state, RunState::Cancelled | RunState::Failed) =>
+            {
                 run.state = match persisted.kind.as_str() {
                     "run.cancelled" => RunState::Cancelled,
                     "run.failed" => RunState::Failed,
@@ -185,7 +225,7 @@ impl Service {
             _ => {}
         }
         runs::update_in(
-            &mut tx,
+            tx,
             id,
             &RunPatch {
                 state: Some(run.state),
@@ -194,13 +234,13 @@ impl Service {
                 cached_input_tokens: Some(run.cached_input_tokens),
                 cost_micros: Some(run.cost_micros),
                 completed_at: Some(run.completed_at),
-                error_code: Some(run.error_code),
+                error_code: Some(run.error_code.clone()),
                 ..Default::default()
             },
         )
         .await?;
         threads::update_in(
-            &mut tx,
+            tx,
             &actor.workspace_id,
             thread.id,
             &ThreadPatch {
@@ -209,7 +249,6 @@ impl Service {
             },
         )
         .await?;
-        tx.commit().await?;
         Ok(Some(persisted))
     }
     pub(super) async fn finish_stream(
@@ -271,8 +310,22 @@ impl Service {
     pub async fn cancel_run(&self, actor: &Actor, id: Uuid) -> Result<Event, StoreError> {
         let (mut tx, actor) = self.begin(actor, ApiScope::AgentsWrite, true).await?;
         let (thread, run) = self.owned_run(&mut tx, &actor, id, true).await?;
+        let managed = thread.runtime_kind == Runtime::Eve
+            && delivery::pinned(&mut tx, thread.id).await?
+            && delivery::subscription(&mut tx, thread.id, id)
+                .await?
+                .is_some();
+        if managed {
+            self.invoke(&mut tx, &actor).await?;
+        }
         if let Some(event) = events::existing(&mut tx, id, &format!("{id}:cancelled")).await? {
+            if managed {
+                delivery::request_cancel(&mut tx, thread.id, id).await?;
+            }
             tx.commit().await?;
+            if managed {
+                self.wake_after_cancel(actor, thread.id, id).await?;
+            }
             return Ok(event);
         }
         if terminal(run.state) {
@@ -297,7 +350,14 @@ impl Service {
             json!({}),
         )
         .await?;
+        if managed {
+            delivery::request_cancel(&mut tx, thread.id, id).await?;
+        }
         tx.commit().await?;
+        if managed {
+            self.wake_after_cancel(actor, thread.id, id).await?;
+            return Ok(event);
+        }
         // Revoke the run before waiting on a remote cancellation response.
         if let Ok(runtime) = self.runtime(thread.runtime_kind) {
             let context = stream::context(self, &actor, &thread, &run, 0, None);
@@ -330,6 +390,18 @@ impl Service {
         let (thread, run) = self
             .owned_run(&mut tx, &actor, approval.run_id, true)
             .await?;
+        if delivery::pinned(&mut tx, thread.id).await?
+            && delivery::subscription(&mut tx, thread.id, run.id)
+                .await?
+                .is_some()
+        {
+            if thread.runtime_kind != Runtime::Eve {
+                return Err(StoreError::Conflict);
+            }
+            return self
+                .managed_approval(tx, actor, thread, run, approval, decision)
+                .await;
+        }
         // Validate the resumption binding before spending the human decision.
         let mut completed_delivery = false;
         let hosted = if thread.runtime_kind == Runtime::Eve {

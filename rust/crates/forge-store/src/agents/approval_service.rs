@@ -188,6 +188,34 @@ impl Service {
         decision: Decision,
         completed_delivery: bool,
     ) -> Result<Resolution, StoreError> {
+        self.resolve_decision(tx, actor, id, decision, completed_delivery, true)
+            .await
+    }
+
+    /// A managed decision can belong to a run that no longer owns execution.
+    /// Record the decision and its public event while the caller attaches its
+    /// immutable delivery intent to the same transaction.
+    pub(crate) async fn resolve_queued_in(
+        &self,
+        tx: &mut JournalTransaction,
+        actor: &Actor,
+        id: Uuid,
+        decision: Decision,
+        completed_delivery: bool,
+    ) -> Result<Resolution, StoreError> {
+        self.resolve_decision(tx, actor, id, decision, completed_delivery, false)
+            .await
+    }
+
+    async fn resolve_decision(
+        &self,
+        tx: &mut JournalTransaction,
+        actor: &Actor,
+        id: Uuid,
+        decision: Decision,
+        completed_delivery: bool,
+        resume: bool,
+    ) -> Result<Resolution, StoreError> {
         if !actor.has_scope(ApiScope::AgentsApprove) {
             return Err(StoreError::Forbidden);
         }
@@ -255,12 +283,14 @@ impl Service {
         })?;
         let event=events::append_in(tx,json!({"threadId":run.thread_id,"runId":run.id,"sourceEventId":format!("approval:{}:resolved",approval.id),"occurredAt":iso(now),"source":"forge","type":"approval.resolved","schemaVersion":1,
             "payload":{"approvalId":approval.id,"decision":decision,"inputHash":approval.input_hash}})).await?;
-        // A denial resumes the turn with a denied tool result, as in the source.
-        sqlx::query("UPDATE agent_runs SET state='running',updated_at=$2 WHERE id=$1")
-            .bind(run.id)
-            .bind(now)
-            .execute(&mut **tx)
-            .await?;
+        if resume {
+            // Direct delivery resumes the turn for either decision.
+            sqlx::query("UPDATE agent_runs SET state='running',updated_at=$2 WHERE id=$1")
+                .bind(run.id)
+                .bind(now)
+                .execute(&mut **tx)
+                .await?;
+        }
         Ok(Resolution { approval, event })
     }
     pub async fn consume(

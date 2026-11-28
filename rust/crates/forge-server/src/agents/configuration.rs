@@ -92,6 +92,19 @@ fn reviewed_peer(env: &HashMap<String, String>) -> Result<Option<Url>, &'static 
     Ok(None)
 }
 impl Settings {
+    /// Verify an explicitly installed schema before accepting managed requests.
+    pub async fn verify_hosted_schema(&self) -> Result<(), forge_store::StoreError> {
+        if self.coordinator.hosted.as_ref().is_some_and(|hosted| {
+            hosted
+                .runtimes
+                .iter()
+                .any(|runtime| runtime.supports_delivery_queue())
+        }) {
+            forge_store::agents::delivery::verify(self.coordinator.database.pool()).await?;
+        }
+        Ok(())
+    }
+
     pub fn configured(
         database: forge_store::Database,
         storage: crate::files::storage::Storage,

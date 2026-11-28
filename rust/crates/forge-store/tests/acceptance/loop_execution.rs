@@ -750,3 +750,44 @@ async fn dispatch_combines_native_and_calendar_capture_with_bounded_durable_exec
     assert_eq!(calls[0].1.loop_id, native);
     assert_eq!(calls[1].1.loop_id, scheduled);
 }
+
+#[tokio::test]
+async fn a_replaced_loop_claim_cannot_settle_the_cancelling_workers_run() {
+    let f = Fixture::new().await;
+    let (s, team, definition, issue) = setup(&f).await;
+    let run = queue(&f, &s, team, definition, &issue).await;
+    let original = Probe::default();
+    let cancelling = Probe::default();
+    original.pause.store(true, Ordering::SeqCst);
+    cancelling.pause.store(true, Ordering::SeqCst);
+    let execute = s.execute_next_with(&original, Some(&f.actor.workspace_id));
+    let replace = async {
+        original.entered.notified().await;
+        sqlx::query("UPDATE loop_runs SET pending_decision=$2 WHERE id=$1")
+            .bind(run)
+            .bind(json!({"action":"cancel-run","requestedById":f.actor.user_id}))
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        s.execute_next_with(&cancelling, Some(&f.actor.workspace_id))
+            .await
+    };
+    let observe = async {
+        let release_original = async {
+            cancelling.entered.notified().await;
+            original.resume.notify_one();
+        };
+        let (settled, ()) = tokio::join!(execute, release_original);
+        assert_eq!(settled.unwrap(), Some(run));
+        assert_eq!(saved(&f, run).await["state"], "running");
+        cancelling.resume.notify_one();
+    };
+    let (replaced, ()) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        tokio::join!(replace, observe)
+    })
+    .await
+    .expect("both claims must settle");
+
+    assert_eq!(replaced.unwrap(), Some(run));
+    assert_eq!(saved(&f, run).await["state"], "cancelled");
+}

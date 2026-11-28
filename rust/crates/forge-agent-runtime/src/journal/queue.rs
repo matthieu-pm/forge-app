@@ -263,6 +263,37 @@ async fn invalidate(connection: &mut PgConnection, id: Uuid) -> Result<()> {
     Ok(())
 }
 impl Store {
+    /// An expired worker cannot commit through its lease. Record its terminal
+    /// event under the current delivery lock so subscribers can finish draining.
+    pub async fn expire_delivery(
+        &self,
+        channel: &Channel,
+        conversation: Uuid,
+        generation: u64,
+    ) -> Result<()> {
+        let mut tx = self.pool.begin().await.map_err(|_| FAILED)?;
+        let head = lock_conversation(&mut tx, conversation, channel).await?;
+        let id = run(channel)?;
+        if !head.managed || head.current_delivery_run_id != Some(id) {
+            return Err(LOST);
+        }
+        let row = delivery_row(&mut tx, id, conversation, channel).await?;
+        verify_authority(&row, channel)?;
+        let current = snapshot(&row)?;
+        if current.input_generation != generation {
+            return Err(LOST);
+        }
+        let at = now(&mut tx).await?;
+        if !parked(&current) && at >= row.deadline {
+            let state = restored(&row, channel)?.expire()?;
+            let epoch = row.epoch.checked_add(1).ok_or(LOST)?;
+            sqlx::query("UPDATE forge_runtime.sessions SET engine_state=$2::jsonb, revision=$3, epoch=$4, lease_owner=NULL, lease_until=NULL, updated_at=$5 WHERE run_id=$1")
+                .bind(id).bind(javascript_stringify(&state.snapshot())).bind(state.revision() as i64).bind(epoch).bind(at)
+                .execute(&mut *tx).await.map_err(|_|FAILED)?;
+            append(&mut tx, channel, &row, &[json!({"type":"turn.failed","data":{"turnId":id,"code":"RUN_WALL_CLOCK_LIMIT","message":"The agent run deadline has elapsed."}})], at, true).await?;
+        }
+        tx.commit().await.map_err(|_| FAILED)
+    }
     pub async fn enqueue_input(
         &self,
         channel: &Channel,
@@ -299,9 +330,7 @@ impl Store {
             tx.commit().await.map_err(|_| FAILED)?;
             return Ok(receipt);
         }
-        if invalid_origin(&original, now(&mut tx).await?).is_some() {
-            return Err(LOST);
-        }
+        let disposition = invalid_origin(&original, now(&mut tx).await?).unwrap_or("queued");
         let already:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM forge_runtime.input_deliveries WHERE run_id=$1 AND request_id=$2)").bind(original.run_id).bind(input.request_id).fetch_one(&mut *tx).await.map_err(|_|FAILED)?;
         if already
             || original_state
@@ -311,12 +340,12 @@ impl Store {
             return Err(INVALID);
         }
         let count:i64=sqlx::query_scalar("SELECT count(*) FROM forge_runtime.input_intents WHERE conversation_id=$1 AND state IN ('queued','prepared')").bind(input.conversation_id).fetch_one(&mut *tx).await.map_err(|_|FAILED)?;
-        if count >= 128 {
+        if disposition == "queued" && count >= 128 {
             return Err(BUSY);
         }
         let sequence = next_generation(head.intent_sequence)?;
-        sqlx::query("INSERT INTO forge_runtime.input_intents(intent_id,conversation_id,sequence,original_run_id,request_id,approved,authority,state) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,'queued')")
-            .bind(input.intent_id).bind(input.conversation_id).bind(sequence).bind(original.run_id).bind(input.request_id).bind(input.approved).bind(original.authority.as_deref().ok_or(INVALID)?).execute(&mut *tx).await.map_err(|_|FAILED)?;
+        sqlx::query("INSERT INTO forge_runtime.input_intents(intent_id,conversation_id,sequence,original_run_id,request_id,approved,authority,state) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)")
+            .bind(input.intent_id).bind(input.conversation_id).bind(sequence).bind(original.run_id).bind(input.request_id).bind(input.approved).bind(original.authority.as_deref().ok_or(INVALID)?).bind(disposition).execute(&mut *tx).await.map_err(|_|FAILED)?;
         sqlx::query("UPDATE forge_runtime.conversations SET intent_sequence=$2 WHERE id=$1")
             .bind(input.conversation_id)
             .bind(sequence)
@@ -331,7 +360,7 @@ impl Store {
             request_id: input.request_id,
             approved: input.approved,
             authority: original.authority.ok_or(INVALID)?,
-            state: "queued".into(),
+            state: disposition.into(),
             handoff_id: None,
         };
         let receipt = receipt(&mut tx, &intent, &head, false).await?;

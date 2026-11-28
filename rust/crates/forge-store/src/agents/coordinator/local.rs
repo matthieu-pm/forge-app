@@ -33,6 +33,7 @@ impl Service {
         self.invoke(&mut tx, &actor).await?;
         let mut thread = self.owned_thread(&mut tx, &actor, id, true).await?;
         active_thread(&thread)?;
+        self.allow_local_switch(&mut tx, &thread).await?;
         self.budget(&mut tx, &actor).await?;
         let active:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id=$1 AND state IN ('created','connecting','running','waiting-for-approval','reconnecting'))").bind(id).fetch_one(&mut *tx).await?;
         if active {

@@ -243,6 +243,14 @@ impl State {
     pub fn snapshot(&self) -> Value {
         serde_json::to_value(self).expect("serializable agent state")
     }
+    pub(crate) fn expire(mut self) -> Result<Self> {
+        self.revision = self.revision.checked_add(1).ok_or(INVALID)?;
+        self.phase = Phase::Failed;
+        self.compaction.active = None;
+        self.budget.pending = None;
+        self.validate_structure()?;
+        Ok(self)
+    }
     pub fn revision(&self) -> u64 {
         self.revision
     }

@@ -11,6 +11,8 @@ impl Executor for Cloud {
         run: ClaimedRun,
         context: Value,
     ) -> Result<ExecutionResult, StoreError> {
+        // Dropping this future also stops its managed runtime subscriber and driver.
+        let (_claim, claim_ended) = tokio::sync::watch::channel(());
         let coordinator = self
             .0
             .agents
@@ -25,6 +27,9 @@ impl Executor for Cloud {
                 thread_id: run.thread_id,
                 agent_run_id: run.agent_run_id,
                 deadline_ms: run.deadline(),
+                started_at: run.started_at.ok_or(StoreError::Forbidden)?,
+                lease_at: run.lease_at.ok_or(StoreError::Forbidden)?,
+                claim_ended,
             });
         let mut tx = self.0.database.begin().await?;
         fence(&mut tx, &actor).await?;
@@ -60,14 +65,28 @@ impl Executor for Cloud {
             });
         }
         let decision = run.pending_decision.as_ref();
-        let mut session = if let Some(approval) = decision.and_then(|p| p["approvalId"].as_str()) {
+        let approval = decision
+            .and_then(|p| p["approvalId"].as_str())
+            .map(id)
+            .transpose()?;
+        let recovered = if exists {
+            coordinator
+                .recover_managed_loop(&actor, run.agent_run_id, approval)
+                .await?
+        } else {
+            None
+        };
+        let replay = recovered.is_some();
+        let mut session = if let Some(session) = recovered {
+            session
+        } else if let Some(approval) = approval {
             let decision = if decision.unwrap()["action"] == "approve" {
                 agents::approval_service::Decision::Approved
             } else {
                 agents::approval_service::Decision::Denied
             };
             coordinator
-                .resolve_approval(&actor, id(approval)?, decision, None)
+                .resolve_approval(&actor, approval, decision, None)
                 .await?
         } else {
             if exists {
@@ -80,39 +99,35 @@ impl Executor for Cloud {
             coordinator.start_turn(&actor, input, None).await?
         };
         let mut result = run.result.unwrap_or_default();
+        let mut through = 0;
+        if replay {
+            // A resumed frame can already have contributed to loop_runs.result.
+            // Rebuild the projection from its canonical stream before following it.
+            result.clear();
+            for event in coordinator.run_events(&actor, run.agent_run_id, 0).await? {
+                fold_result(&mut result, &event);
+                through = event.sequence;
+            }
+        }
         while let Some(event) = session.events.next().await {
             let event = event?;
-            match event.kind.as_str() {
-                "assistant.delta" => {
-                    if let Some(text) = event
-                        .payload
-                        .get("delta")
-                        .or_else(|| event.payload.get("text"))
-                        .and_then(Value::as_str)
-                    {
-                        result.push_str(text);
-                    }
-                }
-                "assistant.message" => {
-                    if let Some(text) = event
-                        .payload
-                        .get("text")
-                        .or_else(|| event.payload.get("content"))
-                        .and_then(Value::as_str)
-                    {
-                        result = text.into();
-                    }
-                }
-                _ => {}
+            if event.sequence > through {
+                fold_result(&mut result, &event);
+                through = event.sequence;
             }
-            result = bounded(&result, 100_000);
             let mut tx = self.0.database.begin().await?;
             tx.prepare().await?;
-            sqlx::query("UPDATE loop_runs SET result=$2 WHERE id=$1 AND state='running'")
-                .bind(run.id)
-                .bind(bounded(&result, 100_000))
-                .execute(&mut *tx)
-                .await?;
+            let updated = sqlx::query(
+                "UPDATE loop_runs SET result=$2 WHERE id=$1 AND state='running' AND lease_at=$3",
+            )
+            .bind(run.id)
+            .bind(&result)
+            .bind(run.lease_at)
+            .execute(&mut *tx)
+            .await?;
+            if updated.rows_affected() != 1 {
+                return Err(StoreError::Forbidden);
+            }
             tx.commit().await?;
         }
         let saved = agents::runs::get(&self.0.database, &run.workspace_id, run.agent_run_id)
@@ -127,8 +142,35 @@ impl Executor for Cloud {
         };
         Ok(ExecutionResult {
             state,
-            result: (!result.is_empty()).then(|| bounded(&result, 100_000)),
+            result: (!result.is_empty()).then_some(result),
             error_code: saved.error_code,
         })
     }
+}
+
+fn fold_result(result: &mut String, event: &agents::Event) {
+    match event.kind.as_str() {
+        "assistant.delta" => {
+            if let Some(text) = event
+                .payload
+                .get("delta")
+                .or_else(|| event.payload.get("text"))
+                .and_then(Value::as_str)
+            {
+                result.push_str(text);
+            }
+        }
+        "assistant.message" => {
+            if let Some(text) = event
+                .payload
+                .get("text")
+                .or_else(|| event.payload.get("content"))
+                .and_then(Value::as_str)
+            {
+                *result = text.into();
+            }
+        }
+        _ => {}
+    }
+    *result = bounded(result, 100_000);
 }

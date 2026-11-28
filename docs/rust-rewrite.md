@@ -111,9 +111,9 @@ gate pass.
 | 3b13a1 | Ordinary question batches, typed answers and durable composer continuation | Passed |
 | 3b13a2 | Mixed required-input deferral and original approval ownership across continuation | Passed |
 | 3b13a3a | Private queued-input journal, handoff protocol and managed native adapter | Passed |
-| 3b13a3b | App delivery ledger, background draining and authenticated recovery | In progress |
-| 3b13a3 | Active delivery queue, authority handoff and recovery | Pending |
-| 3b13b | Native child-agent execution, shared sandbox, usage and recovery | Pending |
+| 3b13a3b | App delivery ledger, background draining and authenticated recovery | Passed |
+| 3b13a3 | Active delivery queue, authority handoff and recovery | Passed |
+| 3b13b | Native child-agent execution, shared sandbox, usage and recovery | In progress |
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Pending |
 | 4a | Existing React server-call adapters and missing Rust feature contracts | Pending |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
@@ -3169,3 +3169,33 @@ checks, 3,013 enabled JavaScript tests, and three workspace typechecks. The
 JavaScript suite skipped 607 tests. All 2,936 source files matched the snapshot
 taken before verification. The local log is
 `.forge/rust-rewrite/milestone-3b13a3a-resumed.log`.
+
+### Milestone 3b13a3b implementation
+
+A fresh native conversation records each submitted turn and each accepted approval
+in the application database. A background worker reads the native event stream and
+commits it independently of the browser connection. The HTTP response follows
+the persisted events for the submitted delivery. A later authenticated read can
+restart delivery after a server restart. The coordinator checks the caller's
+current authority before driving work and checks the original reviewer's authority
+again for a shared loop.
+
+Install the private application schema with `forge-hosted migrate` and verify it
+with `forge-hosted verify`. Both commands require an explicit `DATABASE_URL` and
+`FORGE_ENVIRONMENT`. The web and loop servers verify the schema when configured
+with the managed native runtime. The private runtime database also requires its
+existing migration command to install version 8, which records cancellations
+that arrive ahead of a delayed start. Include both the public and `forge_hosted`
+schemas together when backing up the application database. The private runtime
+has its own journal and backup target.
+
+Loop delivery uses the existing claim and original deadline. When a cancellation
+replaces a claim, the old worker loses the ability to publish a result or settle
+the occurrence. Recovery reconstructs the displayed result from persisted events
+so that replaying a text delta cannot append it twice.
+
+The full milestone passed with 803 Rust tests, 3,013 enabled JavaScript tests,
+three TypeScript checks and 607 skipped JavaScript tests. All 2,947 source files
+matched the snapshot taken before the gate. The local log is
+`.forge/rust-rewrite/milestone-3b13a3b-3.log`. The managed HTTP stream closes
+after the application has acknowledged its own durable delivery.

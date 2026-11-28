@@ -28,6 +28,7 @@ const SCHEMAS: &[&str] = &[
     include_str!("../migrations/0005_input_continuations.sql"),
     include_str!("../migrations/0006_input_delivery_owners.sql"),
     include_str!("../migrations/0007_managed_input_queue.sql"),
+    include_str!("../migrations/0008_start_fences.sql"),
 ];
 fn versions() -> Vec<(i32, String)> {
     SCHEMAS
@@ -474,7 +475,21 @@ impl Store {
     pub async fn cancel(&self, channel: &Channel) -> Result<bool> {
         let mut tx = self.pool.begin().await.map_err(|_| FAILED)?;
         let row = locked(&mut tx, channel).await?;
-        if row.cancelled_at.is_some() || row.continued_by_run_id.is_some() {
+        // A managed predecessor may still own an issued approval. Cancelling
+        // that original run must also bar its later activation. It has its own
+        // journal and worker epoch, independent of the successor.
+        let historical_legacy = if row.continued_by_run_id.is_some() {
+            !sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM forge_runtime.conversations WHERE id=$1 AND managed)",
+            )
+            .bind(row.conversation_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| FAILED)?
+        } else {
+            false
+        };
+        if row.cancelled_at.is_some() || historical_legacy {
             tx.commit().await.map_err(|_| FAILED)?;
             return Ok(false);
         }

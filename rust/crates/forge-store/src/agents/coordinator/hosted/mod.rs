@@ -5,12 +5,17 @@ use forge_core::agents::{
 };
 use futures_util::Stream;
 use std::pin::Pin;
+mod drainer;
+pub use drainer::WakeStatus;
+mod managed;
 mod stream;
+pub use managed::RecoveryTarget;
 mod transitions;
 pub struct Hosted {
     pub models: Arc<model_connections::Service>,
     pub runtimes: Vec<Arc<dyn AgentRuntime>>,
     pub features: Value,
+    drainer: drainer::Drainer,
 }
 impl Hosted {
     pub fn new(
@@ -21,7 +26,11 @@ impl Hosted {
             models,
             runtimes,
             features: policy::features(&Default::default()),
+            drainer: drainer::Drainer::default(),
         }
+    }
+    pub async fn shutdown(&self) {
+        self.drainer.shutdown().await;
     }
 }
 pub type EventStream = Pin<Box<dyn Stream<Item = Result<Event, StoreError>> + Send>>;
@@ -339,8 +348,12 @@ impl Service {
         )?;
         let runtime_kind: Runtime = decode(resolved["route"]["runtimeKind"].clone())?;
         let runtime = self.runtime(runtime_kind)?;
+        let managed = self
+            .managed_start_mode(&mut tx, &thread, runtime.as_ref())
+            .await?;
         let active:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM agent_runs WHERE thread_id=$1 AND state IN ('created','connecting','running','waiting-for-approval','reconnecting'))").bind(id).fetch_one(&mut *tx).await?;
-        if active
+        if !managed
+            && active
             && (thread.runtime_kind != runtime_kind
                 || !self
                     .input_continuation_allowed(&mut tx, &actor, &thread, runtime.as_ref())
@@ -350,13 +363,20 @@ impl Service {
         }
         self.preference_in(&mut tx,&actor,id,json!({"mode":input["selectionMode"],"selectedConnectionId":if input["selectionMode"]=="manual"{input["model"]["connectionId"].clone()}else{input["preferredOpenAIConnectionId"].clone()},"selectedModelId":if input["selectionMode"]=="manual"{input["model"]["modelId"].clone()}else{Value::Null},"selectedEffort":input["reasoningEffort"]})).await?;
         if thread.runtime_kind != runtime_kind {
+            let native_cursor = if managed {
+                delivery::load(&mut tx, thread.id)
+                    .await?
+                    .and_then(|head| head.final_cursor)
+            } else {
+                None
+            };
             thread = threads::update_in(
                 &mut tx,
                 &actor.workspace_id,
                 id,
                 &ThreadPatch {
                     runtime_kind: Some(runtime_kind),
-                    runtime_session_id: Some(None),
+                    runtime_session_id: Some(native_cursor),
                     last_activity_at: Some(self.time()),
                     ..Default::default()
                 },
@@ -423,6 +443,38 @@ impl Service {
             resolved,
         )
         .await?;
+        if managed {
+            let payload = delivery::StartPayload {
+                message: input["message"].as_str().unwrap().into(),
+                attachments,
+            };
+            let now = self.time();
+            let run = runs::update_in(
+                &mut tx,
+                run.id,
+                &RunPatch {
+                    state: Some(RunState::Running),
+                    started_at: Some(Some(now)),
+                    ..Default::default()
+                },
+            )
+            .await?
+            .ok_or_else(run_missing)?;
+            super::local::forge_event(&mut tx, &run, "started", "run.started", now, json!({}))
+                .await?;
+            delivery::start(
+                &mut tx,
+                &thread,
+                &run,
+                payload,
+                self.run_deadline(&run),
+                created.sequence,
+            )
+            .await?;
+            tx.commit().await?;
+            let id = run.id;
+            return self.subscribe_managed(actor, run, id).await;
+        }
         tx.commit().await?;
         Ok(RunSession {
             run: run.clone(),

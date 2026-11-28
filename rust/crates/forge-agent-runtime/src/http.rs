@@ -94,6 +94,26 @@ impl Service {
             .map_err(|_| UNAVAILABLE)?
             .map_err(|_| MISSING)
     }
+    async fn settle_expired(&self, channel: &Channel, session: Session) -> HttpResult<Session> {
+        if !session.managed
+            || !session.current_delivery
+            || session.deadline > Utc::now()
+            || !needs_worker(&session)
+        {
+            return Ok(session);
+        }
+        let conversation = session.conversation.as_ref().ok_or(CONFLICT)?.id;
+        timeout(
+            Duration::from_secs(5),
+            self.host
+                .store()
+                .expire_delivery(channel, conversation, session.input_generation),
+        )
+        .await
+        .map_err(|_| UNAVAILABLE)?
+        .map_err(persisted_input_error)?;
+        self.load(channel).await
+    }
 }
 pub fn router(host: Host, secret: String) -> crate::Result<Router> {
     if secret.encode_utf16().count() < 32 {
@@ -135,6 +155,7 @@ pub fn router(host: Host, secret: String) -> crate::Result<Router> {
         )
         .route("/native/v1/runs/{run}/recover", post(recover))
         .route("/native/v1/runs/{run}/cancel", post(cancel))
+        .route("/native/v1/runs/{run}/start-fence", post(fence_start))
         .route("/native/v1/runs/{run}/events", get(events))
         .route("/native/v1/runs/{run}/stream", get(stream))
         .layer(DefaultBodyLimit::max(4 * 1024 * 1024))
@@ -303,6 +324,7 @@ async fn admit(
         .await
         .map_err(|_| UNAVAILABLE)?
         .map_err(persisted_input_error)?;
+    let session = service.settle_expired(&channel, session).await?;
     let current_delivery =
         !input.managed || session.current_delivery && session.input_generation == 0;
     if current_delivery
@@ -460,6 +482,7 @@ async fn recover(
         return Err(CONFLICT);
     }
     if input.managed {
+        let session = service.settle_expired(&channel, session).await?;
         if !session.current_delivery || input.input_generation != Some(session.input_generation) {
             return Err(CONFLICT);
         }
@@ -636,6 +659,7 @@ async fn activate_handoff(
     .map_err(|_| UNAVAILABLE)?
     .map_err(persisted_input_error)?;
     let session = service.load(&channel).await.map_err(|_| UNAVAILABLE)?;
+    let session = service.settle_expired(&channel, session).await?;
     receipt.current_delivery &=
         session.current_delivery && receipt.input_generation == session.input_generation;
     if receipt.current_delivery && needs_worker(&session) {
@@ -646,6 +670,35 @@ async fn activate_handoff(
         Json(json!({"ok":true,"runId":run,"delivery":receipt,"status":public(&session)})),
     )
         .into_response())
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct StartFence {
+    conversation_id: Uuid,
+    deadline: i64,
+}
+async fn fence_start(
+    State(service): State<Service>,
+    Path(run): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> HttpResult<Json<Value>> {
+    let channel = service.channel(&headers, &run)?;
+    let input: StartFence = parse(&headers, &body)?;
+    let deadline = DateTime::from_timestamp_millis(input.deadline).ok_or(BAD)?;
+    let disposition = timeout(
+        Duration::from_secs(5),
+        service
+            .host
+            .store()
+            .fence_start(&channel, input.conversation_id, deadline),
+    )
+    .await
+    .map_err(|_| UNAVAILABLE)?
+    .map_err(persisted_input_error)?;
+    Ok(Json(
+        json!({"ok":true,"runId":run,"disposition":disposition}),
+    ))
 }
 async fn cancel(
     State(service): State<Service>,
@@ -807,6 +860,15 @@ impl Reader {
                 return Some(json!({"status":public(&session)}));
             }
             if session.deadline <= Utc::now() {
+                if session.managed
+                    && self
+                        .service
+                        .settle_expired(&self.channel, session)
+                        .await
+                        .is_ok()
+                {
+                    continue;
+                }
                 self.done = true;
                 return Some(
                     json!({"error":{"code":"RUN_WALL_CLOCK_LIMIT","message":"The agent run deadline has elapsed."}}),

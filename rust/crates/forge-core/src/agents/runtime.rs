@@ -120,6 +120,14 @@ pub struct DeliveryReceipt {
     pub replayed: bool,
     pub handoff_id: Option<Uuid>,
 }
+/// Result of fencing a Start whose acknowledgement may have been lost.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StartDisposition {
+    Prevented,
+    Admitted,
+}
+
 #[allow(clippy::large_enum_variant)]
 pub enum OpenDelivery {
     Start {
@@ -192,6 +200,9 @@ pub trait Runtime: Send + Sync {
     fn kind(&self) -> &'static str;
     fn supports_delivery_queue(&self) -> bool {
         false
+    }
+    async fn fence_start(&self, _context: &Context) -> Result<StartDisposition, Error> {
+        Err(Error("This runtime does not support queued delivery."))
     }
     async fn enqueue_input(
         &self,

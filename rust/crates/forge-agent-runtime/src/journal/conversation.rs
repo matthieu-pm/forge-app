@@ -57,7 +57,60 @@ pub(super) fn next_generation(value: i64) -> Result<i64> {
         .filter(|v| *v <= 9_007_199_254_740_991)
         .ok_or(INVALID)
 }
+async fn lock_start(connection: &mut PgConnection, id: Uuid) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,2026112801))")
+        .bind(id.to_string())
+        .execute(connection)
+        .await
+        .map_err(|_| FAILED)?;
+    Ok(())
+}
+
 impl Store {
+    /// Serializes an uncertain cancellation with the original admission. An
+    /// absent session is safe to retire only after all later copies of its
+    /// immutable Start will be rejected, including a POST already in flight.
+    pub async fn fence_start(
+        &self,
+        channel: &Channel,
+        conversation: Uuid,
+        deadline: DateTime<Utc>,
+    ) -> Result<forge_core::agents::runtime::StartDisposition> {
+        use forge_core::agents::runtime::StartDisposition;
+        let run_id = run(channel)?;
+        let mut tx = self.pool.begin().await.map_err(|_| FAILED)?;
+        lock_start(&mut tx, run_id).await?;
+        let at = now(&mut tx).await?;
+        if deadline > at + ChronoDuration::minutes(15) {
+            return Err(INVALID);
+        }
+        let admitted: Option<bool> = sqlx::query_scalar(
+            "SELECT COALESCE(c.managed,false) AND s.workspace_id=$2 AND s.user_id=$3 AND s.conversation_id IS NOT DISTINCT FROM $4 AND s.deadline=$5
+             FROM forge_runtime.sessions s LEFT JOIN forge_runtime.conversations c ON c.id=s.conversation_id WHERE s.run_id=$1",
+        ).bind(run_id).bind(channel.workspace_id()).bind(channel.principal_id()).bind(conversation).bind(deadline)
+            .fetch_optional(&mut *tx).await.map_err(|_| FAILED)?;
+        let disposition = if let Some(matches) = admitted {
+            if !matches {
+                return Err(INVALID);
+            }
+            StartDisposition::Admitted
+        } else {
+            // Admission also checks the deadline under this lock. Expired
+            // fences can therefore be collected even while another POST waits.
+            sqlx::query("DELETE FROM forge_runtime.start_fences WHERE ctid IN
+                (SELECT ctid FROM forge_runtime.start_fences WHERE deadline <= $1 ORDER BY deadline LIMIT 128 FOR UPDATE SKIP LOCKED)")
+                .bind(at).execute(&mut *tx).await.map_err(|_| FAILED)?;
+            if deadline > at {
+                sqlx::query("INSERT INTO forge_runtime.start_fences(run_id,conversation_id,workspace_id,user_id,deadline) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING")
+                    .bind(run_id).bind(conversation).bind(channel.workspace_id()).bind(channel.principal_id()).bind(deadline)
+                    .execute(&mut *tx).await.map_err(|_| FAILED)?;
+            }
+            StartDisposition::Prevented
+        };
+        tx.commit().await.map_err(|_| FAILED)?;
+        Ok(disposition)
+    }
+
     /// Scoped recovery metadata for a fresh delivery whose run is not admitted
     /// yet. This exposes neither historical messages nor capability credentials.
     pub async fn conversation(&self, channel: &Channel, id: Uuid) -> Result<ConversationProof> {
@@ -161,6 +214,15 @@ impl Store {
             Sha256::digest(javascript_stringify(&digest).as_bytes())
         );
         let mut tx = self.pool.begin().await.map_err(|_| FAILED)?;
+        if managed {
+            lock_start(&mut tx, run_id).await?;
+            let fenced: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM forge_runtime.start_fences WHERE run_id=$1 AND conversation_id=$2 AND workspace_id=$3 AND user_id=$4 AND deadline=$5)")
+                .bind(run_id).bind(conversation).bind(channel.workspace_id()).bind(channel.principal_id()).bind(deadline)
+                .fetch_one(&mut *tx).await.map_err(|_| FAILED)?;
+            if fenced {
+                return Err(Error("This managed run was cancelled before admission."));
+            }
+        }
         sqlx::query("INSERT INTO forge_runtime.conversations(id,workspace_id,user_id) VALUES($1,$2,$3) ON CONFLICT(id) DO NOTHING")
             .bind(conversation).bind(channel.workspace_id()).bind(channel.principal_id()).execute(&mut *tx).await.map_err(|_|FAILED)?;
         let head = lock_conversation(&mut tx, conversation, channel).await?;

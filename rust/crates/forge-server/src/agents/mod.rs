@@ -19,7 +19,7 @@ use forge_store::{
     StoreError,
     agents::{
         capabilities::Gateway,
-        coordinator::{RunSession, Service},
+        coordinator::{RecoveryTarget, RunSession, Service},
         model_connections,
     },
 };
@@ -312,10 +312,12 @@ async fn handle_inner(state: AppState, request: Request) -> Result<Response, Err
             ),
             200,
         )),
-        ("GET", ["threads", thread, "events"]) => Ok(json_response(
-            json!(c.thread_events(&actor, id(thread)?).await?),
-            200,
-        )),
+        ("GET", ["threads", thread, "events"]) => {
+            let thread = id(thread)?;
+            let events = c.thread_events(&actor, thread).await?;
+            let _ = c.wake_managed(&actor, RecoveryTarget::Thread(thread)).await;
+            Ok(json_response(json!(events), 200))
+        }
         ("GET", ["threads", thread, "preferences"]) => Ok(json_response(
             json!(c.get_preference(&actor, id(thread)?).await?),
             200,
@@ -338,10 +340,10 @@ async fn handle_inner(state: AppState, request: Request) -> Result<Response, Err
         }
         ("GET", ["runs", run, "events"]) => {
             let cursor = after(&query(request.uri(), "after").unwrap_or_else(|| "0".into()))?;
-            Ok(json_response(
-                json!(c.run_events(&actor, id(run)?, cursor).await?),
-                200,
-            ))
+            let run = id(run)?;
+            let events = c.run_events(&actor, run, cursor).await?;
+            let _ = c.wake_managed(&actor, RecoveryTarget::Run(run)).await;
+            Ok(json_response(json!(events), 200))
         }
         ("DELETE", ["runs", run]) => Ok(json_response(
             json!(c.cancel_run(&actor, id(run)?).await?),
