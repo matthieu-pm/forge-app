@@ -110,12 +110,12 @@ gate pass.
 | 3b12g | Renewal mutations, signed webhook recovery, replacement proofs and authenticated billing summary | Passed |
 | 3b13a1 | Ordinary question batches, typed answers and durable composer continuation | Passed |
 | 3b13a2 | Mixed required-input deferral and original approval ownership across continuation | Passed |
-| 3b13a3a | Private queued-input journal, handoff protocol and managed native adapter | In progress |
-| 3b13a3b | App delivery ledger, background draining and authenticated recovery | Pending |
+| 3b13a3a | Private queued-input journal, handoff protocol and managed native adapter | Passed |
+| 3b13a3b | App delivery ledger, background draining and authenticated recovery | In progress |
 | 3b13a3 | Active delivery queue, authority handoff and recovery | Pending |
 | 3b13b | Native child-agent execution, shared sandbox, usage and recovery | Pending |
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Pending |
-| 4a | Existing React server-call adapters and missing Rust bootstrap/read contracts | Pending |
+| 4a | Existing React server-call adapters and missing Rust feature contracts | Pending |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
 | 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Pending |
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Pending |
@@ -3158,20 +3158,14 @@ retains committed results and usage while closing unfinished cancelled tools;
 an ambiguous in-flight effect cannot be replayed by a later approval. This is an
 explicit adaptation to the native engine's earlier persistence boundary.
 
-This checkpoint remains in progress until its full gate passes. It does not yet
-wire the app delivery ledger or background drainer; that remains 3b13a3b.
+The first verification run paused on November 13 after three Rust test failures.
+Two token fixtures requested a lifetime below the signing helper's minimum.
+The partial approval test also expected another waiting event after the delivery
+completed. The corrected test checks both the terminal event and the pending
+input that survives replay.
 
-Paused at the user's request on 2026-11-13. The first full gate was interrupted
-during Rust documentation checks after 790 Rust tests passed and three test
-expectations failed. Source comparisons, formatting and Clippy passed; JavaScript
-tests and typechecks had not run in this gate. All 2,936 source files were unchanged
-during verification. The current implementation remains uncommitted.
-
-On resume, correct the two expired-token fixtures in runtime `tests/http.rs`
-(the token helper clamps the requested lifetime to 30 seconds, so use issuance
-60 seconds ago with a 30-second lifetime). In `managed_native_runtime.rs`, restore
-the partial-delivery assertions to `terminal_id`: an unresolved canonical batch
-completes its delivery while retaining pending input. Keep the exact replay and
-distinct-generation assertions. Then rerun the complete gate from the beginning
-before starting 3b13a3b. Detailed integration audits and source references are in
-the local `.forge/rust-rewrite/loops-next-notes.md` continuation notes.
+On November 28 the full gate passed with 793 Rust tests, Rust documentation
+checks, 3,013 enabled JavaScript tests, and three workspace typechecks. The
+JavaScript suite skipped 607 tests. All 2,936 source files matched the snapshot
+taken before verification. The local log is
+`.forge/rust-rewrite/milestone-3b13a3a-resumed.log`.

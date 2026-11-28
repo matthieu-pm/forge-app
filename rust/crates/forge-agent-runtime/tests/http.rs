@@ -468,8 +468,8 @@ async fn managed_input_queue_retries_drain_and_restart_activate_exactly_once() {
         f.run,
         "fixture-user",
         "fixture-workspace",
-        Utc::now().timestamp() - 10,
-        1.,
+        Utc::now().timestamp() - 60,
+        30.,
     );
     assert_eq!(
         request(
@@ -691,8 +691,8 @@ async fn managed_queue_scope_and_receipt_operations_do_not_need_worker_capacity(
         f.run,
         "fixture-user",
         "fixture-workspace",
-        Utc::now().timestamp() - 10,
-        1.,
+        Utc::now().timestamp() - 60,
+        30.,
     );
     assert_eq!(
         request(

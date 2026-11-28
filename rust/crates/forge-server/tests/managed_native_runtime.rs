@@ -129,16 +129,6 @@ fn terminal_id(events: &[Value]) -> &str {
         .unwrap()
 }
 
-fn waiting_id(events: &[Value]) -> &str {
-    events
-        .iter()
-        .rev()
-        .find(|event| event["type"] == "run.waiting")
-        .unwrap()["sourceEventId"]
-        .as_str()
-        .unwrap()
-}
-
 #[tokio::test]
 async fn queued_older_approvals_wait_for_drain_and_keep_active_authority_and_history() {
     let f = Fixture::new(Mode::MixedRequired, true).await;
@@ -417,6 +407,13 @@ async fn prepared_prefix_is_immutable_and_later_same_run_input_uses_a_distinct_d
     assert_eq!(f.script.effects.load(Ordering::SeqCst), 0);
     assert_eq!(f.script.models.load(Ordering::SeqCst), 1);
     a.runtime_session_id = Some(saved.last());
+    // This delivery has finished even though the conversation still has pending input.
+    assert!(
+        runtime
+            .input_continuation(&saved.last())
+            .unwrap()
+            .pending_inputs
+    );
     let partial_replay = drain(
         runtime
             .open_delivery(a.clone(), OpenDelivery::Activate { plan: first_plan })
@@ -426,8 +423,8 @@ async fn prepared_prefix_is_immutable_and_later_same_run_input_uses_a_distinct_d
     )
     .await;
     assert_eq!(
-        waiting_id(&first_delivery.events),
-        waiting_id(&partial_replay.events)
+        terminal_id(&first_delivery.events),
+        terminal_id(&partial_replay.events)
     );
     assert_eq!(first_delivery.boundary, partial_replay.boundary);
     assert_eq!(f.script.effects.load(Ordering::SeqCst), 0);
@@ -462,7 +459,7 @@ async fn prepared_prefix_is_immutable_and_later_same_run_input_uses_a_distinct_d
     .await;
     assert!(second_delivery.admission.input_generation > first_delivery.admission.input_generation);
     assert_ne!(
-        waiting_id(&first_delivery.events),
+        terminal_id(&first_delivery.events),
         terminal_id(&second_delivery.events)
     );
     assert_eq!(f.script.effects.load(Ordering::SeqCst), 1);
