@@ -411,7 +411,8 @@ impl Store {
             queue::verify_authority(&row, channel)?;
         }
         let now = now(&mut tx).await?;
-        let state = restored(&row, channel)?;
+        let mut state = restored(&row, channel)?;
+        state.bind_input_generation(u64::try_from(row.input_generation).map_err(|_| INVALID)?)?;
         if row.cancelled_at.is_some()
             || row.continued_by_run_id.is_some()
             || row.delivery_only
@@ -588,6 +589,14 @@ impl Lease {
 }
 #[async_trait]
 impl Journal for Lease {
+    async fn guard(&self, revision: u64) -> Result<()> {
+        let mut tx = self.store.pool.begin().await.map_err(|_| FAILED)?;
+        let (row, _) = self.check(&mut tx).await?;
+        if u64::try_from(row.revision).ok() != Some(revision) {
+            return Err(LOST);
+        }
+        tx.commit().await.map_err(|_| FAILED)
+    }
     async fn commit(&self, expected: u64, next: &State, events: &[Value]) -> Result<()> {
         next.validate(&self.channel)?;
         if next.revision() != expected.checked_add(1).ok_or(INVALID)? {

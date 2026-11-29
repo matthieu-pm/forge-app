@@ -14,6 +14,10 @@ const fetch=async(input,init)=>{
  requests.push(request)
  if(url.pathname==='/api/v2/sandboxes')return Response.json({sandbox,session,routes:[]})
  if(url.pathname.endsWith('/network-policy'))return Response.json({session})
+ if(url.pathname.endsWith('/cmd') && !request.body.wait) return Response.json({command})
+ if(url.pathname.endsWith('/cmd/cmd_fixture/kill')) return Response.json({command})
+ if(url.pathname.endsWith('/cmd/cmd_fixture/logs')) return new Response(JSON.stringify({stream:'stdout',data:'shared output'})+'\n',{headers:{'content-type':'application/x-ndjson'}})
+ if(url.pathname.endsWith('/cmd/cmd_fixture')) return Response.json({command:{...command,exitCode:0}})
  if(url.pathname.endsWith('/cmd'))return new Response([JSON.stringify({command}),JSON.stringify({stream:'stdout',data:'fixture 😀\n'}),JSON.stringify({stream:'stderr',data:'note\n'}),JSON.stringify({command:{...command,exitCode:0}})].join('\n')+'\n',{headers:{'content-type':'application/x-ndjson'}})
  if(url.pathname.endsWith('/fs/write'))return Response.json({})
  if(url.pathname.endsWith('/stop'))return Response.json({session:{...session,status:'stopped'}})
@@ -25,5 +29,12 @@ const result=await instance.runCommand({cmd:'bash',args:['-lc','echo fixture'],c
 const output={stdout:await result.stdout(),stderr:await result.stderr(),exitCode:result.exitCode}
 await instance.writeFiles([{path:'/workspace/programs/fixture/input.json',content:Buffer.from('{"value":"😀"}')}])
 await instance.fs.rm('/workspace/programs/fixture',{recursive:true,force:true})
+const start = requests.length
+const child = await instance.runCommand({ cmd:'bash', args:['-lc','echo shared'], cwd:'/workspace', env:{}, sudo:false, timeoutMs:30_000, detached:true })
+let stdout = ''
+for await (const frame of child.logs()) stdout += frame.data
+await child.kill()
+const finished = await child.wait()
+const detached = {requests:requests.splice(start),stdout,exitCode:finished.exitCode}
 await instance.stop()
-export const sandboxProtocol={requests,output}
+export const sandboxProtocol={requests,output,detached}

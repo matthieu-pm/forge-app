@@ -32,6 +32,11 @@ pub enum Purpose {
 #[async_trait]
 pub trait Sink: Send {
     async fn emit(&mut self, delta: Delta) -> Result<()>;
+    /// The latest provider totals for this request. Private compaction and
+    /// sinks interested solely in generated content can ignore this signal.
+    async fn usage(&mut self, _cumulative: &Value) -> Result<()> {
+        Ok(())
+    }
 }
 #[async_trait]
 pub trait Model: Send + Sync {
@@ -143,10 +148,14 @@ impl HttpModel {
             return Err(FAILED);
         }
         let mut decoder = Decoder::default();
-        let mut parser = Parser::new(request.protocol);
+        let mut parser = Parser::for_tools(request.protocol, turn.tools);
         while let Some(bytes) = response.chunk().await.map_err(|_| FAILED)? {
             for data in decoder.push(&bytes)? {
-                for delta in parser.push(&data)? {
+                let deltas = parser.push(&data)?;
+                if let Some(usage) = parser.take_reported_usage()? {
+                    sink.usage(&usage).await?;
+                }
+                for delta in deltas {
                     sink.emit(delta).await?;
                 }
             }

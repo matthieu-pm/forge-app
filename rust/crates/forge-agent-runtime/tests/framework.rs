@@ -9,7 +9,7 @@ use std::{
     collections::BTreeMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 fn reference() -> Value {
@@ -25,6 +25,9 @@ struct Fake {
     output: Value,
     pending: bool,
     write_failure: bool,
+    pause_write: AtomicBool,
+    writing: tokio::sync::Notify,
+    release_write: tokio::sync::Notify,
     dropped: Arc<AtomicUsize>,
 }
 impl Fake {
@@ -43,6 +46,9 @@ impl Fake {
             output: value["output"].clone(),
             pending: false,
             write_failure: false,
+            pause_write: AtomicBool::new(false),
+            writing: tokio::sync::Notify::new(),
+            release_write: tokio::sync::Notify::new(),
             dropped: Arc::new(AtomicUsize::new(0)),
         }
     }
@@ -108,6 +114,10 @@ impl Workspace for Fake {
         Ok(self.files.lock().unwrap().get(path).cloned())
     }
     async fn write_text(&self, path: &str, content: &str) -> Result<()> {
+        if self.pause_write.swap(false, Ordering::SeqCst) {
+            self.writing.notify_one();
+            self.release_write.notified().await;
+        }
         if self.write_failure {
             return Err(Error("Fixture write failed."));
         }
@@ -285,4 +295,76 @@ async fn cancellation_drops_inflight_sandbox_execution_and_keeps_state() {
             .is_err()
     );
     assert_eq!(fake.commands.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn siblings_keep_independent_file_grants_and_recheck_competing_writes() {
+    let path = "/workspace/shared.txt";
+    let files = Arc::new(Fake::new(&json!({"files":{(path):"original"}})));
+    let executor = Arc::new(Executor::new(files.clone()));
+    let mut parent = FileState::default();
+    let mut child = FileState::default();
+    let cancel = Cancellation::default();
+    let read = json!({"filePath":path});
+    executor
+        .execute("read_file", read.clone(), &mut parent, &cancel)
+        .await
+        .unwrap();
+    assert!(
+        executor
+            .execute(
+                "write_file",
+                json!({"filePath":path,"content":"unseen"}),
+                &mut child,
+                &cancel
+            )
+            .await
+            .is_err()
+    );
+    executor
+        .execute("read_file", read, &mut child, &cancel)
+        .await
+        .unwrap();
+    files.pause_write.store(true, Ordering::SeqCst);
+    let first = tokio::spawn({
+        let executor = executor.clone();
+        let cancel = cancel.clone();
+        async move {
+            executor
+                .execute(
+                    "write_file",
+                    json!({"filePath":path,"content":"first"}),
+                    &mut parent,
+                    &cancel,
+                )
+                .await
+        }
+    });
+    files.writing.notified().await;
+    let mut competing = tokio::spawn(async move {
+        executor
+            .execute(
+                "write_file",
+                json!({"filePath":path,"content":"second"}),
+                &mut child,
+                &cancel,
+            )
+            .await
+    });
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(40), &mut competing)
+            .await
+            .is_err()
+    );
+    files.release_write.notify_one();
+    first.await.unwrap().unwrap();
+    assert!(
+        competing
+            .await
+            .unwrap()
+            .unwrap_err()
+            .to_string()
+            .contains("changed since")
+    );
+    assert_eq!(files.files.lock().unwrap()[path], "first");
 }

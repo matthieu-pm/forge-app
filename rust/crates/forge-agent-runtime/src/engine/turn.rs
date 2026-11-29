@@ -1,3 +1,5 @@
+mod usage;
+use self::usage::AttemptUsage;
 use super::{
     Decision, Journal, Phase, State,
     state::{Call, CallPhase, INVALID},
@@ -18,6 +20,7 @@ use std::sync::Arc;
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
+#[derive(Clone)]
 pub struct Engine {
     pub model: Arc<dyn Model>,
     pub executor: Arc<Executor>,
@@ -47,7 +50,9 @@ impl Engine {
         events: Vec<Value>,
     ) -> Result<()> {
         next.revision = state.revision.checked_add(1).ok_or(INVALID)?;
-        if forge_core::canonical::javascript_stringify(&next.snapshot()).len() > 8 * 1024 * 1024 {
+        if state.child.is_none()
+            && forge_core::canonical::javascript_stringify(&next.snapshot()).len() > 8 * 1024 * 1024
+        {
             return Err(Error("The agent continuation exceeds its size limit."));
         }
         journal.commit(state.revision, &next, &events).await?;
@@ -81,6 +86,19 @@ impl Engine {
         cancellation: &Cancellation,
         deadline: Instant,
     ) -> Result<Phase> {
+        self.drive_with_workspace(channel, state, journal, cancellation, deadline, None)
+            .await
+    }
+
+    pub(super) async fn drive_with_workspace(
+        &self,
+        channel: &Channel,
+        state: &mut State,
+        journal: &dyn Journal,
+        cancellation: &Cancellation,
+        deadline: Instant,
+        workspace: Option<Arc<super::workspace::Session>>,
+    ) -> Result<Phase> {
         state.validate(channel)?;
         if self.max_input_tokens == 0
             || self.max_output_tokens == 0
@@ -99,7 +117,7 @@ impl Engine {
         let result = tokio::select! {
             biased;
             ()=cancellation.cancelled()=>Err(Error("Agent execution cancelled.")),
-            result=timeout_at(deadline,self.drive_inner(channel,state,journal,cancellation,deadline))=>result.map_err(|_|Error("Agent execution timed out."))?,
+            result=timeout_at(deadline,self.drive_inner(channel,state,journal,cancellation,deadline,workspace))=>result.map_err(|_|Error("Agent execution timed out."))?,
         }?;
         if cancellation.is_cancelled() {
             return Err(Error("Agent execution cancelled."));
@@ -139,8 +157,8 @@ impl Engine {
         journal: &dyn Journal,
         cancellation: &Cancellation,
         deadline: Instant,
+        mut workspace: Option<Arc<super::workspace::Session>>,
     ) -> Result<Phase> {
-        let mut workspace = None;
         loop {
             if state
                 .budget
@@ -192,6 +210,13 @@ impl Engine {
                     // older worker can neither append output nor settle this step.
                     self.commit(state, journal, next, events).await?;
                     let mut definitions=forge_core::agents::tools::descriptors().iter().map(|v|json!({"type":"function","name":v["name"],"description":v["description"],"inputSchema":v["inputSchema"]})).collect::<Vec<_>>();
+                    if let Some(role) = &state.child {
+                        if let Some(schema) = &role.output_schema {
+                            definitions.push(crate::subagent::final_descriptor(schema));
+                        }
+                    } else {
+                        definitions.push(crate::subagent::agent_descriptor());
+                    }
                     definitions.extend(forge_core::agents::context::descriptors().iter().map(|v|json!({"type":"function","name":v["name"],"description":v["description"],"inputSchema":v["inputSchema"]})));
                     definitions.extend(forge_core::agents::web::descriptors().iter().map(|v|json!({"type":"function","name":v["name"],"description":v["description"],"inputSchema":v["inputSchema"]})));
                     definitions.extend(forge_core::agents::input::descriptors().iter().map(|v|json!({"type":"function","name":v["name"],"description":v["description"],"inputSchema":v["inputSchema"]})));
@@ -204,8 +229,14 @@ impl Engine {
                         definitions.extend(forge_core::agents::framework::descriptors().iter().map(|v|json!({"type":"function","name":v["name"],"description":v["description"],"inputSchema":v["inputSchema"]})));
                     }
                     let max = self.remaining_output(state)?;
-                    let mut sink = Progress { journal, state };
                     let prompt = crate::context::model_messages(&state.messages);
+                    let mut sink = Progress {
+                        engine: self,
+                        journal,
+                        state,
+                        reported: AttemptUsage::default(),
+                        persistence_error: None,
+                    };
                     let completion = self
                         .model
                         .generate(
@@ -221,6 +252,10 @@ impl Engine {
                             &mut sink,
                         )
                         .await;
+                    if let Some(error) = sink.persistence_error {
+                        return Err(error);
+                    }
+                    let reported = sink.reported;
                     let completion = match completion {
                         Ok(value) => value,
                         Err(_) => {
@@ -229,16 +264,45 @@ impl Engine {
                                 .await;
                         }
                     };
-                    self.settle_model(channel, state, journal, completion)
+                    self.settle_model(channel, state, journal, completion, reported)
                         .await?;
                 }
                 Phase::Tools => {
                     if state.next_call == state.calls.len() {
+                        if state.children.is_some()
+                            || state.calls.iter().any(|c| c.phase == CallPhase::Delegated)
+                        {
+                            if self
+                                .drive_children(
+                                    channel,
+                                    state,
+                                    journal,
+                                    cancellation,
+                                    deadline,
+                                    &mut workspace,
+                                )
+                                .await?
+                            {
+                                return Ok(Phase::Waiting);
+                            }
+                            continue;
+                        }
                         if self.park_input_batch(state, journal).await? {
                             return Ok(Phase::Waiting);
                         }
                         let results=state.calls.iter().map(|c|json!({"type":"tool-result","toolCallId":c.id,"toolName":c.name,"output":c.output})).collect::<Vec<_>>();
                         let mut next = state.clone();
+                        if let Some(result) =
+                            next.child.as_ref().and_then(|r| r.final_output.as_ref())
+                        {
+                            next.messages.push(json!({"role":"tool","content":results}));
+                            next.messages.push(json!({"role":"assistant","content":forge_core::canonical::javascript_stringify(&result.value)}));
+                            next.calls.clear();
+                            next.next_call = 0;
+                            next.phase = Phase::Complete;
+                            self.commit(state, journal, next, vec![]).await?;
+                            return Ok(Phase::Complete);
+                        }
                         next.messages.push(json!({"role":"tool","content":results}));
                         if let Some(message) = next.question_followup.take() {
                             next.messages.push(message);
@@ -251,10 +315,58 @@ impl Engine {
                         continue;
                     }
                     let call = state.calls[state.next_call].clone();
-                    if matches!(call.phase, CallPhase::Complete | CallPhase::Waiting) {
+                    if matches!(
+                        call.phase,
+                        CallPhase::Complete | CallPhase::Waiting | CallPhase::Delegated
+                    ) {
                         let mut next = state.clone();
                         next.next_call += 1;
                         self.commit(state, journal, next, vec![]).await?;
+                        continue;
+                    }
+                    if call.name == "agent" && state.child.is_none() {
+                        if call.input_hash.is_none() {
+                            self.settle_tool(
+                                state,
+                                journal,
+                                json!({"type":"error-text","value":"Invalid agent input."}),
+                                "failed",
+                            )
+                            .await?;
+                        } else {
+                            let mut next = state.clone();
+                            next.calls[next.next_call].phase = CallPhase::Delegated;
+                            next.next_call += 1;
+                            self.commit(state, journal, next, vec![]).await?;
+                        }
+                        continue;
+                    }
+                    if call.name == "final_output"
+                        && state
+                            .child
+                            .as_ref()
+                            .is_some_and(|r| r.output_schema.is_some())
+                    {
+                        let mut next = state.clone();
+                        let valid = call.input_hash.is_some();
+                        let output = if valid {
+                            let role = next.child.as_mut().ok_or(INVALID)?;
+                            role.final_output
+                                .get_or_insert_with(|| super::children::Captured {
+                                    value: call.input.clone(),
+                                });
+                            json!({"type":"json","value":call.input})
+                        } else {
+                            json!({"type":"error-text","value":"The tool input did not match the requested output schema."})
+                        };
+                        self.settle_tool_state(
+                            state,
+                            journal,
+                            next,
+                            output,
+                            if valid { "completed" } else { "failed" },
+                        )
+                        .await?;
                         continue;
                     }
                     if call.phase == CallPhase::Calling
@@ -368,6 +480,7 @@ impl Engine {
         state: &mut State,
         journal: &dyn Journal,
         completion: Completion,
+        mut reported: AttemptUsage,
     ) -> Result<()> {
         let mut next = state.clone();
         next.compaction.last_input_tokens = completion.usage["inputTokens"].as_u64();
@@ -400,10 +513,25 @@ impl Engine {
                         .filter(|s| !s.is_empty())
                         .ok_or(INVALID)?
                         .to_owned();
-                    if !part["input"].is_object() || !ids.insert(id.clone()) || ids.len() > 128 {
+                    let final_schema = state
+                        .child
+                        .as_ref()
+                        .and_then(|r| r.output_schema.as_ref())
+                        .filter(|_| name == "final_output");
+                    if final_schema.is_none() && !part["input"].is_object()
+                        || !ids.insert(id.clone())
+                        || ids.len() > 128
+                    {
                         return Err(INVALID);
                     }
-                    let hash = if let Ok(input) = self.prepare_input(&name, part["input"].clone()) {
+                    let normalized = if let Some(schema) = final_schema {
+                        crate::subagent::validate_final(schema, &part["input"])
+                    } else if name == "agent" && state.child.is_none() {
+                        crate::subagent::agent_input(part["input"].clone())
+                    } else {
+                        self.prepare_input(&name, part["input"].clone())
+                    };
+                    let hash = if let Ok(input) = normalized {
                         part["input"] = input;
                         Some(forge_core::agents::approval::input_hash(&part["input"]))
                     } else {
@@ -430,26 +558,9 @@ impl Engine {
         }
         next.messages
             .push(json!({"role":"assistant","content":content}));
-        for (key, target) in [
-            ("inputTokens", &mut next.input_tokens),
-            ("outputTokens", &mut next.output_tokens),
-        ] {
-            if !completion.usage[key].is_null() {
-                let count = completion.usage[key].as_u64().ok_or(INVALID)?;
-                *target = target
-                    .checked_add(count)
-                    .filter(|n| *n <= 9_007_199_254_740_991)
-                    .ok_or(INVALID)?;
-            }
-        }
-        let usage = completion
-            .usage
-            .as_object()
-            .ok_or(INVALID)?
-            .iter()
-            .filter(|(_, v)| !v.is_null())
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect::<serde_json::Map<_, _>>();
+        let previously_charged = reported.charged();
+        let usage = reported.increment(&completion.usage)?;
+        next.charge_model(&usage)?;
         let mut events = vec![];
         if !searches.actions.is_empty() {
             events.push(event(
@@ -473,11 +584,11 @@ impl Engine {
                 json!({"message":message,"finishReason":completion.finish.as_str(),"sources":searches.sources}),
             ));
         }
-        events.push(event(
-            state,
-            "step.completed",
-            json!({"finishReason":completion.finish.as_str(),"usage":usage}),
-        ));
+        let mut step = json!({"finishReason":completion.finish.as_str()});
+        if !usage.is_empty() || !previously_charged {
+            step["usage"] = Value::Object(usage);
+        }
+        events.push(event(state, "step.completed", step));
         if next.calls.is_empty() && may_call && searches.continue_model {
             next.step = next.step.checked_add(1).ok_or(INVALID)?;
             next.phase = Phase::Ready;
@@ -592,11 +703,33 @@ pub(super) fn event(state: &State, kind: &str, mut data: Value) -> Value {
     json!({"type":kind,"data":data})
 }
 struct Progress<'a> {
+    engine: &'a Engine,
     journal: &'a dyn Journal,
-    state: &'a State,
+    state: &'a mut State,
+    reported: AttemptUsage,
+    persistence_error: Option<Error>,
 }
 #[async_trait]
 impl Sink for Progress<'_> {
+    async fn usage(&mut self, cumulative: &Value) -> Result<()> {
+        let usage = self.reported.increment(cumulative)?;
+        if usage.is_empty() {
+            return Ok(());
+        }
+        let mut next = self.state.clone();
+        next.charge_model(&usage)?;
+        let event = event(self.state, "step.completed", json!({"usage": usage}));
+        // Failure may mean a lost acknowledgement. Only a new worker loading
+        // the authoritative revision can decide which charges survived.
+        let result = self
+            .engine
+            .commit(self.state, self.journal, next, vec![event])
+            .await;
+        if let Err(error) = &result {
+            self.persistence_error = Some(Error(error.0));
+        }
+        result
+    }
     async fn emit(&mut self, delta: Delta) -> Result<()> {
         let (kind, key, text) = match delta {
             Delta::Text { text, .. } => ("message.appended", "messageDelta", text),

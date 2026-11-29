@@ -9,7 +9,7 @@ use forge_agent_runtime::{
     http,
     journal::Store,
     model::{
-        stream::{Completion, Finish},
+        stream::{Completion, Delta, Finish},
         transport::{Model, Sink, Turn},
     },
     sandbox::Cancellation,
@@ -33,6 +33,11 @@ pub enum Mode {
     Approve,
     Questions,
     MixedRequired,
+    #[allow(
+        dead_code,
+        reason = "Used by the separately compiled managed runtime tests"
+    )]
+    Delegates,
     Stall,
     LargeToolData,
     SensitiveToolData,
@@ -60,7 +65,7 @@ impl Model for Adapter {
         channel: &Channel,
         turn: Turn<'_>,
         _: &Cancellation,
-        _: &mut dyn Sink,
+        sink: &mut dyn Sink,
     ) -> Result<Completion> {
         self.0.models.fetch_add(1, Ordering::SeqCst);
         self.0
@@ -92,6 +97,65 @@ impl Model for Adapter {
         }
         if matches!(self.0.mode, Mode::Stall) {
             std::future::pending::<()>().await;
+        }
+        if matches!(self.0.mode, Mode::Delegates) {
+            let root = turn.tools.iter().any(|tool| tool["name"] == "agent");
+            let structured = turn.tools.iter().any(|tool| tool["name"] == "final_output");
+            let has_results = turn.prompt.iter().any(|message| message["role"] == "tool");
+            let initial_usage = json!({"inputTokens":10,"cacheReadTokens":2,"cacheWriteTokens":1});
+            sink.usage(&initial_usage).await?;
+            sink.usage(&initial_usage).await?;
+            if !root {
+                assert!(
+                    !turn
+                        .prompt
+                        .iter()
+                        .any(|message| message.to_string().contains("root-only-history-marker"))
+                );
+                sink.emit(Delta::Text {
+                    id: "private-text".into(),
+                    text: "child-only-stream-marker".into(),
+                })
+                .await?;
+            }
+            let content = match (root, structured, has_results) {
+                (true, false, false) => vec![
+                    json!({"type":"tool-call","toolCallId":"count","toolName":"agent","input":{"message":"Return the count","outputSchema":{"type":"integer"}}}),
+                    json!({"type":"tool-call","toolCallId":"edit","toolName":"agent","input":{"message":"Update the team"}}),
+                ],
+                (false, true, _) => vec![
+                    json!({"type":"tool-call","toolCallId":"same-child-call","toolName":"final_output","input":3}),
+                ],
+                (false, false, false) => vec![
+                    json!({"type":"tool-call","toolCallId":"same-child-call","toolName":"update_team","input":{"slug":"forge","settings":{"name":"Changed"}}}),
+                ],
+                (false, false, true) => vec![json!({"type":"text","text":"Team updated."})],
+                (true, false, true) => {
+                    let results = turn
+                        .prompt
+                        .iter()
+                        .filter(|message| message["role"] == "tool")
+                        .filter_map(|message| message["content"].as_array())
+                        .flatten()
+                        .filter(|part| part["toolName"] == "agent")
+                        .collect::<Vec<_>>();
+                    assert_eq!(results.len(), 2);
+                    assert_eq!(results[0]["output"]["value"], 3);
+                    assert_eq!(results[1]["output"]["value"], "Team updated.");
+                    vec![json!({"type":"text","text":"Both delegated tasks finished."})]
+                }
+                (true, true, _) => panic!("Root and child tools cannot share one model request"),
+            };
+            let finish = if content[0]["type"] == "tool-call" {
+                Finish::ToolCalls
+            } else {
+                Finish::Stop
+            };
+            return Ok(Completion {
+                content,
+                finish,
+                usage: json!({"inputTokens":10,"outputTokens":5,"cacheReadTokens":2,"cacheWriteTokens":1}),
+            });
         }
         if matches!(self.0.mode, Mode::Questions | Mode::MixedRequired) {
             let answers: Vec<Value> = turn

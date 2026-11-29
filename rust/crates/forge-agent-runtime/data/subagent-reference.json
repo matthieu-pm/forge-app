@@ -1,0 +1,527 @@
+{
+  "message": "Review the milestones.\nPreserve the current UI.",
+  "prompt": "You are the subagent \"agent\".\n\nThe caller delegated the following task to you. Complete it and return the final result directly.\n\nCaller message:\nReview the milestones.\nPreserve the current UI.",
+  "finalDescription": "Deliver your final answer in the required structure by calling this tool. Call it exactly once, when you are done; do not answer in prose.",
+  "inputs": [
+    {
+      "input": null,
+      "valid": false
+    },
+    {
+      "input": {},
+      "valid": false
+    },
+    {
+      "input": {
+        "message": ""
+      },
+      "valid": true
+    },
+    {
+      "input": {
+        "message": "Review the milestones.\nPreserve the current UI.",
+        "outputSchema": {}
+      },
+      "valid": true
+    },
+    {
+      "input": {
+        "message": "Review the milestones.\nPreserve the current UI.",
+        "outputSchema": []
+      },
+      "valid": false
+    },
+    {
+      "input": {
+        "message": "Review the milestones.\nPreserve the current UI.",
+        "agentId": null
+      },
+      "valid": false
+    }
+  ],
+  "outputCases": [
+    {
+      "schema": {
+        "type": "integer"
+      },
+      "value": 4,
+      "valid": true,
+      "output": 4
+    },
+    {
+      "schema": {
+        "type": "integer"
+      },
+      "value": 4.5,
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "integer"
+      },
+      "value": "4",
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "integer"
+      },
+      "value": null,
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "null"
+      },
+      "value": null,
+      "valid": true,
+      "output": null
+    },
+    {
+      "schema": {
+        "type": "null"
+      },
+      "value": {},
+      "valid": false
+    },
+    {
+      "schema": {
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ]
+      },
+      "value": {
+        "value": 4
+      },
+      "valid": true,
+      "output": {
+        "value": 4
+      }
+    },
+    {
+      "schema": {
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ]
+      },
+      "value": null,
+      "valid": true,
+      "output": null
+    },
+    {
+      "schema": {
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ]
+      },
+      "value": {},
+      "valid": true,
+      "output": {}
+    },
+    {
+      "schema": {
+        "type": "string",
+        "enum": [
+          4,
+          true
+        ]
+      },
+      "value": 4,
+      "valid": true,
+      "output": 4
+    },
+    {
+      "schema": {
+        "type": "string",
+        "enum": [
+          4,
+          true
+        ]
+      },
+      "value": true,
+      "valid": true,
+      "output": true
+    },
+    {
+      "schema": {
+        "type": "string",
+        "enum": [
+          4,
+          true
+        ]
+      },
+      "value": "word",
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "digit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "unknown"
+        ]
+      },
+      "value": {},
+      "valid": true,
+      "output": {}
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1
+      },
+      "value": [],
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1
+      },
+      "value": [
+        "ok"
+      ],
+      "valid": true,
+      "output": [
+        "ok"
+      ]
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "minItems": 1
+      },
+      "value": [
+        42
+      ],
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "value": {},
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "value": {
+        "result": 2
+      },
+      "valid": true,
+      "output": {
+        "result": 2,
+        "ok": true
+      }
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "value": {
+        "result": 2,
+        "ok": false
+      },
+      "valid": true,
+      "output": {
+        "result": 2,
+        "ok": false
+      }
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      },
+      "value": {
+        "result": 2,
+        "more": "unknown"
+      },
+      "valid": false
+    },
+    {
+      "schema": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "string",
+            "minLength": 2
+          }
+        ]
+      },
+      "value": true,
+      "valid": true,
+      "output": true
+    },
+    {
+      "schema": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "string",
+            "minLength": 2
+          }
+        ]
+      },
+      "value": 54,
+      "valid": false
+    },
+    {
+      "schema": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "string",
+            "minLength": 2
+          }
+        ]
+      },
+      "value": "",
+      "valid": false
+    },
+    {
+      "schema": {
+        "anyOf": [
+          {
+            "type": "boolean"
+          },
+          {
+            "type": "string",
+            "minLength": 2
+          }
+        ]
+      },
+      "value": "abc",
+      "valid": true,
+      "output": "abc"
+    },
+    {
+      "schema": {
+        "definitions": {
+          "result": {
+            "type": "number",
+            "maximum": 1
+          }
+        },
+        "$ref": "#/definitions/result"
+      },
+      "value": 1,
+      "valid": true,
+      "output": 1
+    },
+    {
+      "schema": {
+        "definitions": {
+          "result": {
+            "type": "number",
+            "maximum": 1
+          }
+        },
+        "$ref": "#/definitions/result"
+      },
+      "value": 2,
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "value": [
+        3
+      ],
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "value": [
+        3,
+        "ok"
+      ],
+      "valid": true,
+      "output": [
+        3,
+        "ok"
+      ]
+    },
+    {
+      "schema": {
+        "type": "array",
+        "items": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "value": [
+        3,
+        "ok",
+        false
+      ],
+      "valid": false
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "if": {
+              "type": "number"
+            },
+            "then": {
+              "minimum": 2
+            }
+          }
+        }
+      },
+      "value": false,
+      "valid": true,
+      "output": false
+    },
+    {
+      "schema": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "if": {
+              "type": "number"
+            },
+            "then": {
+              "minimum": 2
+            }
+          }
+        }
+      },
+      "value": {
+        "when": 0
+      },
+      "valid": true,
+      "output": {
+        "when": 0
+      }
+    },
+    {
+      "schema": {
+        "$ref": "https://invalid.example/no-retrieval"
+      },
+      "value": null,
+      "valid": true,
+      "output": null
+    },
+    {
+      "schema": {
+        "$ref": "https://invalid.example/no-retrieval"
+      },
+      "value": 42,
+      "valid": true,
+      "output": 42
+    }
+  ]
+}

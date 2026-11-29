@@ -3199,3 +3199,29 @@ three TypeScript checks and 607 skipped JavaScript tests. All 2,947 source files
 matched the snapshot taken before the gate. The local log is
 `.forge/rust-rewrite/milestone-3b13a3b-3.log`. The managed HTTP stream closes
 after the application has acknowledged its own durable delivery.
+
+### Milestone 3b13b implementation
+
+The native root agent can delegate a one-shot task using the existing `agent`
+tool. A child starts with its own message history, file read records and token
+allowance. The application run continues to own model and capability access.
+Sibling tasks can execute concurrently. The native journal persists their
+individual checkpoints and returns results to the parent in call order.
+A nonempty output schema adds the child-only `final_output` tool.
+
+The parent projects requests for human input and records child usage under the
+application run. Its ordinary event stream contains the parent's answer and
+tool results. Child model deltas and private transcripts stay in the runtime.
+When the parent has already provisioned a workspace, its children borrow the
+same session. A child cancelling a command addresses that command's provider
+ID. A restarted worker restores unfinished operations under the current lease.
+
+The worker checkpoints cumulative token and cache counts as the model provider
+reports them. Each physical request records only the increase since its last
+report. A retry after a worker restart can incur a separate charge. Private
+compaction keeps its existing accounting rules.
+
+Sandbox code and program inputs use temporary directories reserved by the
+runtime. Cleanup targets the provider session that accepted the files. When a
+replacement session restores a snapshot, it checks and removes abandoned
+runtime directories before making the workspace available.

@@ -82,6 +82,7 @@ fn stamp(content: &str) -> Stamp {
 
 pub struct Executor {
     sandbox: Arc<dyn Workspace>,
+    writes: tokio::sync::Mutex<()>,
     home: OnceCell<Option<String>>,
     ripgrep: OnceCell<bool>,
 }
@@ -89,6 +90,7 @@ impl Executor {
     pub fn new(sandbox: Arc<dyn Workspace>) -> Self {
         Self {
             sandbox,
+            writes: tokio::sync::Mutex::new(()),
             home: OnceCell::new(),
             ripgrep: OnceCell::new(),
         }
@@ -140,6 +142,13 @@ impl Executor {
         if name == "glob" || name == "grep" {
             return self.search(name, input, &path).await;
         }
+        // Siblings share this executor but keep independent read stamps. Keep
+        // the read, version check and replacement of a file in a single turn.
+        let _write = if name == "write_file" {
+            Some(self.writes.lock().await)
+        } else {
+            None
+        };
         let content = self.sandbox.read_text(&path).await?;
         if content.as_ref().is_some_and(|s| s.len() > FILE_LIMIT) {
             return Err(Error("Sandbox file exceeds the read size limit."));
@@ -170,15 +179,15 @@ impl Executor {
             ))?;
             let current = stamp(content);
             if previous.bytes != current.bytes || previous.hash != current.hash {
-                return Err(Error(
-                    "The file has changed since it was read. Read it again before modifying it.",
-                ));
+                return Err(crate::sandbox::CHANGED);
             }
         }
         // Reserve the bounded stamp before any write effect, but publish it only
         // after the remote write succeeds and the caller journals its result.
         state.stamp(path.clone(), replacement)?;
-        self.sandbox.write_text(&path, replacement).await?;
+        self.sandbox
+            .replace_observed(&path, content.as_deref(), replacement)
+            .await?;
         Ok(json!({"existed":content.is_some(),"path":path}))
     }
     async fn path(&self, raw: &str) -> Result<String> {

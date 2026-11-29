@@ -252,10 +252,25 @@ async fn handler(State(state): State<Arc<StdMutex<World>>>, request: Request) ->
         assert_eq!(body, json!({"mode":"deny-all"}));
         return response(StatusCode::OK, json!({"session":session(&world,id)}));
     }
-    assert_eq!(world.sessions[id], "running", "retired VM cannot execute");
+    if world.sessions[id] != "running" {
+        return response(StatusCode::NOT_FOUND, json!({}));
+    }
     if operation == "cmd" {
+        if body["command"] == "bash" && body["args"][1] == staging::INITIALIZE {
+            assert_eq!(body["sudo"], true);
+            assert_eq!(body["args"][3], staging::ROOT);
+            let prefix = format!("{}/slots/", staging::ROOT);
+            world
+                .files
+                .get_mut(id)
+                .unwrap()
+                .retain(|path, _| !path.starts_with(&prefix));
+        }
         let command =
             |exit: Option<i32>| json!({"id":"cmd_fixture","sessionId":id,"exitCode":exit});
+        if body.get("wait").is_none() {
+            return response(StatusCode::OK, json!({"command":command(None)}));
+        }
         let data = format!(
             "{}\n{}\n",
             json!({"command":command(None)}),
@@ -266,15 +281,32 @@ async fn handler(State(state): State<Arc<StdMutex<World>>>, request: Request) ->
             .body(Body::from(data))
             .unwrap();
     }
+    if operation == "cmd/cmd_fixture/logs" {
+        return HttpResponse::builder()
+            .header("content-type", "application/x-ndjson")
+            .body(Body::empty())
+            .unwrap();
+    }
+    if operation == "cmd/cmd_fixture" {
+        return response(
+            StatusCode::OK,
+            json!({"command":{"id":"cmd_fixture","sessionId":id,"exitCode":0}}),
+        );
+    }
     if operation == "fs/write" {
         let gzip = flate2::read::GzDecoder::new(bytes.as_ref());
         let mut archive = tar::Archive::new(gzip);
         let mut entries = archive.entries().unwrap();
         let mut entry = entries.next().unwrap().unwrap();
-        let path = format!("/{}", entry.path().unwrap().to_string_lossy());
+        let cwd = headers["x-cwd"].to_str().unwrap().trim_end_matches('/');
+        let path = format!("{cwd}/{}", entry.path().unwrap().to_string_lossy());
         let mut content = String::new();
         entry.read_to_string(&mut content).unwrap();
         world.files.get_mut(id).unwrap().insert(path, content);
+        if world.mode == 15 {
+            world.mode = 0;
+            return response(StatusCode::SERVICE_UNAVAILABLE, json!({}));
+        }
         return response(StatusCode::OK, json!({}));
     }
     if operation == "fs/read" {
@@ -460,4 +492,76 @@ async fn invalid_persistence_options_do_not_contact_the_provider() {
     options.key = Uuid::nil();
     assert!(fixture.factory.open_workspace(options).await.is_err());
     assert!(fixture.world.lock().unwrap().requests.is_empty());
+}
+
+#[tokio::test]
+async fn replacement_reclaims_unacknowledged_upload_before_exposure_and_ignores_old_cleanup() {
+    use crate::sandbox::Staging;
+    let fixture = Fixture::new().await;
+    let first = fixture.open(true).await.unwrap();
+    let slot = Uuid::new_v4();
+    let path = format!("{}/state.json", first.path(slot));
+    // Model-authored files in the historic working directory survive even when
+    // their names match the currently abandoned private slot.
+    let authored = format!("/workspace/programs/{slot}/state.json");
+    first.write_text(&authored, "user file").await.unwrap();
+    first.share_with_children();
+    first.reserve(slot).await.unwrap();
+    fixture.mode(15);
+    assert!(first.put(slot, "state.json", "staged bytes").await.is_err());
+    assert!(first.state.quarantined_until().is_some());
+    let second = fixture.open(false).await.unwrap();
+    {
+        let world = fixture.world.lock().unwrap();
+        assert_eq!(world.snapshots["snap_sbx_1"][&path], "staged bytes");
+        assert!(!world.files[second.identity()].contains_key(&path));
+        assert_eq!(world.files[second.identity()][&authored], "user file");
+    }
+    // A late detached old request can only address the retired provider ID.
+    // The next VM may already be writing a different program in its own slot.
+    let next_slot = Uuid::new_v4();
+    second.reserve(next_slot).await.unwrap();
+    second
+        .put(next_slot, "program.js", "new bytes")
+        .await
+        .unwrap();
+    *first.state.quarantine_until.lock().unwrap() = None;
+    let cleanup = tokio::spawn({
+        let first = first.clone();
+        async move { first.release(slot).await }
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if fixture
+                .world
+                .lock()
+                .unwrap()
+                .requests
+                .iter()
+                .any(|r| r["body"]["command"] == "rm")
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    first.shutdown().await.unwrap();
+    assert!(cleanup.await.unwrap().is_err());
+    {
+        let world = fixture.world.lock().unwrap();
+        assert!(
+            world
+                .requests
+                .iter()
+                .filter(|r| r["body"]["command"] == "rm")
+                .all(|r| r["path"] == "/api/v2/sandboxes/sessions/sbx_1/cmd")
+        );
+        assert_eq!(
+            world.files[second.identity()][&format!("{}/program.js", second.path(next_slot))],
+            "new bytes"
+        );
+    }
+    second.shutdown().await.unwrap();
 }

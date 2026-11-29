@@ -10,6 +10,9 @@ use forge_core::agents::{input as contract, pending_input as pending};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 
+mod children;
+pub(super) use children::ChildInput;
+
 const STALE: Error = Error("The input response is stale or conflicts with its recorded answer.");
 
 // Both snapshots are installed by one journal transaction; keep ownership explicit.
@@ -28,9 +31,17 @@ pub enum InputDelivery {
 
 impl State {
     pub fn pending_questions(&self) -> Vec<Value> {
-        self.questions.clone()
+        self.pending_requests()
+            .into_iter()
+            .filter(|r| r["kind"] == "question")
+            .collect()
     }
     pub fn pending_requests(&self) -> Vec<Value> {
+        let mut result = self.local_requests();
+        result.extend(self.projected_child_requests());
+        result
+    }
+    fn local_requests(&self) -> Vec<Value> {
         self.pending_input
             .batch
             .as_ref()
@@ -42,6 +53,10 @@ impl State {
             .batch
             .as_ref()
             .is_some_and(|batch| batch.requests.iter().any(pending::is_required))
+            || self
+                .projected_child_requests()
+                .iter()
+                .any(pending::is_required)
     }
     pub fn issued_request(&self, id: &str) -> Option<&Value> {
         self.issued_requests.get(id)
@@ -121,6 +136,7 @@ impl State {
     }
 
     pub(super) fn validate_questions(&self) -> Result<()> {
+        self.validate_child_inputs()?;
         if self.questions.len() > 128
             || self.question_answers.len() > 4096
             || self.issued_requests.len() > 4096
@@ -222,7 +238,7 @@ impl State {
         }
         if self.questions
             != self
-                .pending_requests()
+                .local_requests()
                 .into_iter()
                 .filter(|request| request["kind"] == "question")
                 .collect::<Vec<_>>()
@@ -241,6 +257,7 @@ impl State {
             if call.phase == CallPhase::Waiting
                 && self.pending_input.batch.is_none()
                 && self.phase != Phase::Tools
+                && self.child_inputs.is_empty()
             {
                 return Err(INVALID);
             }
@@ -310,6 +327,7 @@ impl State {
         let fresh = State::new(channel, history)?;
         next.binding = fresh.binding;
         next.messages = fresh.messages;
+        next.rebind_child_channels()?;
         next.compaction.active = None;
         let total = self.total_usage()?;
         if let Some(original) = original {
@@ -353,7 +371,10 @@ impl State {
         if self.binding.run == channel.run_id() {
             return Err(INVALID);
         }
-        if self.pending_input.batch.is_none() {
+        if self.pending_input.batch.is_none() && self.child_inputs.is_empty() {
+            return Ok(None);
+        }
+        if cancelled && self.children.is_some() {
             return Ok(None);
         }
         if cancelled && self.has_required_input() {
@@ -529,6 +550,8 @@ impl State {
         self.validate_structure()?;
         let allowed: HashSet<_> = preserved_required.iter().map(String::as_str).collect();
         let mut next = self.clone();
+        next.children = None;
+        next.child_inputs.clear();
         next.compaction.active = None;
         next.pending_input = pending::clear_session_limit_prompt(&next.pending_input);
         next.budget.pending = None;
@@ -549,7 +572,26 @@ impl State {
             .iter()
             .filter_map(|request| request["requestId"].as_str().map(str::to_owned))
             .collect();
-        for call in &mut next.calls {
+        next.close_cancelled_calls(&retained);
+        next.questions = next
+            .pending_requests()
+            .into_iter()
+            .filter(|request| request["kind"] == "question")
+            .collect();
+        next.next_call = 0;
+        next.phase = if next.pending_input.batch.is_some() {
+            Phase::Waiting
+        } else {
+            Phase::Ready
+        };
+        next.finish_answered_batch();
+        next.validate_structure()?;
+        bounded(&next)?;
+        Ok(next)
+    }
+
+    fn close_cancelled_calls(&mut self, retained: &HashSet<String>) {
+        for call in &mut self.calls {
             if call.phase == CallPhase::Complete
                 || call.phase == CallPhase::Waiting
                     && call
@@ -569,24 +611,9 @@ impl State {
             if call.name == "ask_question" && call.request_id.is_some() {
                 let output = contract::question_output(None);
                 call.output = Some(json!({"type":"json","value":output}));
-                next.question_answers.insert(call.id.clone(), output);
+                self.question_answers.insert(call.id.clone(), output);
             }
         }
-        next.questions = next
-            .pending_requests()
-            .into_iter()
-            .filter(|request| request["kind"] == "question")
-            .collect();
-        next.next_call = 0;
-        next.phase = if next.pending_input.batch.is_some() {
-            Phase::Waiting
-        } else {
-            Phase::Ready
-        };
-        next.finish_answered_batch();
-        next.validate_structure()?;
-        bounded(&next)?;
-        Ok(next)
     }
 
     pub(crate) fn resolve_approval(
@@ -597,7 +624,7 @@ impl State {
     ) -> Result<Option<(State, Vec<Value>)>> {
         self.validate(channel)?;
         if self
-            .questions
+            .pending_questions()
             .iter()
             .any(|question| question["requestId"] == request)
             || self.question_answers.contains_key(request)
@@ -627,25 +654,28 @@ impl State {
             return Err(STALE);
         }
         let typed = typed_responses(responses)?;
-        if self.questions.is_empty() {
-            return if typed.iter().all(|(id, response)| {
-                self.question_answers.get(id) == Some(&contract::question_output(Some(response)))
-            }) {
-                Ok(None)
-            } else {
-                Err(STALE)
-            };
+        let questions = self.pending_questions();
+        let ids: HashSet<_> = questions
+            .iter()
+            .filter_map(|r| r["requestId"].as_str())
+            .collect();
+        for (id, response) in typed {
+            if !ids.contains(id.as_str())
+                && self.question_answers.get(&id)
+                    != Some(&contract::question_output(Some(&response)))
+            {
+                return Err(STALE);
+            }
         }
-        if typed.keys().any(|id| {
-            !self
-                .questions
-                .iter()
-                .any(|request| request["requestId"] == *id)
-        }) {
-            return Err(STALE);
+        let active: Vec<_> = responses
+            .iter()
+            .filter(|r| r["requestId"].as_str().is_some_and(|id| ids.contains(id)))
+            .collect();
+        if active.is_empty() {
+            return Ok(None);
         }
         let mut next = self.clone();
-        let (_, events) = next.deliver_input(&json!({"inputResponses":responses}))?;
+        let (_, events) = next.deliver_input(&json!({"inputResponses":active}))?;
         next.revision = self.revision.checked_add(1).ok_or(INVALID)?;
         next.validate(channel)?;
         bounded(&next)?;
@@ -661,12 +691,23 @@ impl State {
         input: &Value,
         earlier_limits: &[String],
     ) -> Result<(bool, Vec<Value>)> {
+        if self.children.is_some() {
+            return self.deliver_to_children(input);
+        }
+        self.deliver_local_input(input, earlier_limits)
+    }
+
+    fn deliver_local_input(
+        &mut self,
+        input: &Value,
+        earlier_limits: &[String],
+    ) -> Result<(bool, Vec<Value>)> {
         let consumed =
             pending::consume_deferred(&self.pending_input, Some(input)).map_err(|_| INVALID)?;
         let mut source = consumed.state;
         let mut step = consumed.input;
         let pending_ids = self
-            .pending_requests()
+            .local_requests()
             .iter()
             .filter_map(|request| request["requestId"].as_str().map(str::to_owned))
             .collect::<Vec<_>>();
@@ -723,7 +764,7 @@ impl State {
         }
         let resolution =
             pending::resolve(&source, &[], step.as_ref(), None).map_err(|_| INVALID)?;
-        let requests = self.pending_requests();
+        let requests = self.local_requests();
         self.pending_input = resolution.state;
         if let Some(batch) = &mut self.pending_input.batch {
             // Snapshot/public transport retains the native option mapping.

@@ -14,7 +14,21 @@ pub(super) fn is_framework(name: &str) -> bool {
 }
 pub(super) struct Session {
     pub sandbox: Arc<dyn Workspace>,
-    tools: framework::Executor,
+    tools: Arc<framework::Executor>,
+    borrowed: bool,
+}
+impl Session {
+    pub(super) fn borrow_for_child(&self) -> Result<Arc<Session>> {
+        if self.borrowed || !self.sandbox.is_usable() {
+            return Err(Error("The parent workspace is unavailable."));
+        }
+        self.sandbox.share_with_children();
+        Ok(Arc::new(Self {
+            sandbox: self.sandbox.clone(),
+            tools: self.tools.clone(),
+            borrowed: true,
+        }))
+    }
 }
 impl Engine {
     pub(super) fn prepare_authored(
@@ -54,6 +68,19 @@ impl Engine {
         journal: &dyn Journal,
         session: &mut Option<Arc<Session>>,
     ) -> Result<Arc<Session>> {
+        if let Some(shared) = session.as_ref().filter(|s| s.borrowed) {
+            if !shared.sandbox.is_usable()
+                || state
+                    .workspace
+                    .as_ref()
+                    .is_none_or(|r| !r.provisioned || r.identity() != shared.sandbox.identity())
+            {
+                return Err(Error(
+                    "The child's shared workspace does not match its parent.",
+                ));
+            }
+            return Ok(shared.clone());
+        }
         if let Some(session) = session.as_ref().filter(|s| s.sandbox.is_usable()) {
             return Ok(session.clone());
         }
@@ -82,7 +109,8 @@ impl Engine {
             self.commit(state, journal, next, vec![]).await?;
         }
         let opened = Arc::new(Session {
-            tools: framework::Executor::new(sandbox.clone()),
+            tools: Arc::new(framework::Executor::new(sandbox.clone())),
+            borrowed: false,
             sandbox,
         });
         *session = Some(opened.clone());

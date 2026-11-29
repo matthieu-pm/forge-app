@@ -215,24 +215,35 @@ fn usage(protocol: Protocol, value: &Value) -> Result<Value> {
 }
 
 pub struct Parser {
+    structured_output: bool,
     protocol: Protocol,
     blocks: BTreeMap<u64, Block>,
     response_id: Option<String>,
     finish: Option<Finish>,
     terminal: bool,
     raw_usage: Value,
+    usage_updated: bool,
     bytes: usize,
     failed: bool,
 }
 impl Parser {
+    pub(crate) fn for_tools(protocol: Protocol, tools: &[Value]) -> Self {
+        let mut parser = Self::new(protocol);
+        parser.structured_output = tools
+            .iter()
+            .any(|tool| tool["name"] == "final_output" && tool["type"] == "function");
+        parser
+    }
     pub fn new(protocol: Protocol) -> Self {
         Self {
+            structured_output: false,
             protocol,
             blocks: BTreeMap::new(),
             response_id: None,
             finish: None,
             terminal: false,
             raw_usage: Value::Null,
+            usage_updated: false,
             bytes: 0,
             failed: false,
         }
@@ -254,6 +265,15 @@ impl Parser {
             .values_mut()
             .find(|b| b.item_id.as_deref() == Some(id))
             .ok_or(INVALID)
+    }
+    /// Usage is cumulative within one physical provider request. The transport
+    /// acknowledges this observation before consuming another provider event.
+    pub(super) fn take_reported_usage(&mut self) -> Result<Option<Value>> {
+        if std::mem::take(&mut self.usage_updated) && !self.raw_usage.is_null() {
+            Ok(Some(usage(self.protocol, &self.raw_usage)?))
+        } else {
+            Ok(None)
+        }
     }
     pub fn push(&mut self, data: &str) -> Result<Vec<Delta>> {
         if self.failed {
@@ -453,6 +473,7 @@ impl Parser {
                     }
                 });
                 self.raw_usage = response["usage"].clone();
+                self.usage_updated = true;
                 self.terminal = true;
             }
             "response.web_search_call.in_progress"
@@ -498,6 +519,7 @@ impl Parser {
         }
         if !value["usage"].is_null() {
             self.raw_usage = value["usage"].clone();
+            self.usage_updated = true;
         }
         let choices = value["choices"].as_array().ok_or(INVALID)?;
         if choices.len() > 1 {
@@ -573,6 +595,7 @@ impl Parser {
                 let m = &value["message"];
                 self.response_id = Some(identity(m, "id")?);
                 self.raw_usage = m["usage"].clone();
+                self.usage_updated = true;
                 if m["content"].as_array().is_some_and(|a| !a.is_empty()) {
                     return Err(INVALID);
                 }
@@ -607,6 +630,11 @@ impl Parser {
                         if !object.is_empty() {
                             out.push(b.append(&javascript_stringify(&block["input"]))?);
                         }
+                    } else if self.structured_output
+                        && b.name == "final_output"
+                        && block.get("input").is_some()
+                    {
+                        out.push(b.append(&javascript_stringify(&block["input"]))?);
                     } else if !block["input"].is_null() {
                         return Err(INVALID);
                     }
@@ -702,6 +730,7 @@ impl Parser {
                     return Err(INVALID);
                 }
                 let update = value["usage"].as_object().ok_or(INVALID)?;
+                self.usage_updated = true;
                 let target = self.raw_usage.as_object_mut().ok_or(INVALID)?;
                 for (key, value) in update {
                     target.insert(key.clone(), value.clone());
@@ -778,9 +807,9 @@ impl Parser {
                         return Err(INVALID);
                     }
                     // An empty/partial argument stream is never an executable call.
-                    let input = forge_core::json::parse(&b.text)
-                        .ok()
-                        .filter(Value::is_object);
+                    let input = forge_core::json::parse(&b.text).ok().filter(|value| {
+                        value.is_object() || self.structured_output && b.name == "final_output"
+                    });
                     let Some(input) = input else {
                         if matches!(
                             finish,

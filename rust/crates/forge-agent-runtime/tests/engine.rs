@@ -80,6 +80,12 @@ impl Memory {
 }
 #[async_trait]
 impl Journal for Memory {
+    async fn guard(&self, revision: u64) -> Result<()> {
+        if self.fail_append || self.state.lock().unwrap().revision() != revision {
+            return Err(Error("Stale private stream owner."));
+        }
+        Ok(())
+    }
     async fn commit(&self, expected: u64, next: &State, events: &[Value]) -> Result<()> {
         let n = self.commits.fetch_add(1, Ordering::SeqCst) + 1;
         if self.fail_before.load(Ordering::SeqCst) == n {
@@ -141,7 +147,8 @@ impl Model for Scripted {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.entered.notify_one();
         self.prompts.lock().unwrap().push(turn.prompt.to_vec());
-        assert_eq!(turn.tools.len(), self.tools);
+        assert_eq!(turn.tools.len(), self.tools + 1);
+        assert!(turn.tools.iter().any(|t| t["name"] == "agent"));
         assert!(turn.max_output_tokens.unwrap() > 0);
         if self.pending {
             std::future::pending::<()>().await;
@@ -834,3 +841,6 @@ mod search_engine;
 
 #[path = "acceptance/input_engine.rs"]
 mod input_engine;
+
+#[path = "acceptance/children_engine.rs"]
+mod children_engine;

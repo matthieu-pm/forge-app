@@ -10,6 +10,7 @@ const checks = [
   ["bun", ["scripts/export-rust-openapi.mjs", "--check"]],
   ["bun", ["scripts/export-rust-preferences.mjs", "--check"]],
   ["bun", ["scripts/rust-framework-reference.mjs", "--check"]],
+  ["bun", ["scripts/rust-subagent-reference.mjs", "--check"]],
   ["bun", ["scripts/rust-context-reference.mjs", "--check"]],
   ["bun", ["scripts/rust-web-reference.mjs", "--check"]],
   ["bun", ["scripts/rust-session-budget-reference.mjs", "--check"]],

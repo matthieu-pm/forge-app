@@ -8,6 +8,7 @@ use crate::{
 use async_trait::async_trait;
 use flate2::{Compression, write::GzEncoder};
 use reqwest::{Client, Method, Response};
+use scoped::{Access, Operation};
 use serde_json::{Value, json};
 use std::{
     io::Write,
@@ -17,7 +18,9 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
+mod scoped;
+mod staging;
 use url::Url;
 
 const FAILED: Error = Error("The isolated sandbox is unavailable.");
@@ -118,8 +121,13 @@ impl Factory {
                 closed: AtomicBool::new(false),
                 stopped: AtomicBool::new(false),
                 stop_lock: Mutex::new(()),
+                shared: AtomicBool::new(false),
+                quarantine_until: std::sync::Mutex::new(None),
+                retired: crate::sandbox::Cancellation::default(),
+                expires_at: tokio::time::Instant::now()
+                    + Duration::from_millis(self.0.options.lifetime_ms),
             }),
-            operations: Mutex::new(()),
+            operations: Arc::new(RwLock::new(())),
         }))
     }
     async fn activate(&self, sandbox: Arc<VercelSandbox>) -> Result<Arc<VercelSandbox>> {
@@ -145,9 +153,17 @@ impl Factory {
             let _ = sandbox.shutdown().await;
             return Err(FAILED);
         }
-        // Only a fixed bootstrap script runs with elevated permissions. Authored
-        // code is always unprivileged, with an empty environment and no network.
-        let bootstrap = sandbox.command("bash",&["-lc","set -e\nmkdir -p /workspace\ncommand -v bash >/dev/null\ncommand -v node >/dev/null"],"/",true).await;
+        // Verify the runtime-private staging namespace and reclaim stale slots
+        // before exposing the new session. Model-authored commands remain
+        // unprivileged; only fixed host-controlled staging operations are elevated.
+        let bootstrap = Operation::owned(sandbox.state.clone())
+            .command(
+                "bash",
+                &["-c", staging::INITIALIZE, "forge-stage-init", staging::ROOT],
+                "/",
+                true,
+            )
+            .await;
         if !bootstrap.is_ok_and(|v| v.exit_code == 0) {
             let _ = sandbox.shutdown().await;
             return Err(FAILED);
@@ -277,6 +293,10 @@ struct Remote {
     closed: AtomicBool,
     stopped: AtomicBool,
     stop_lock: Mutex<()>,
+    shared: AtomicBool,
+    quarantine_until: std::sync::Mutex<Option<tokio::time::Instant>>,
+    expires_at: tokio::time::Instant,
+    retired: crate::sandbox::Cancellation,
 }
 impl Remote {
     fn path(&self, suffix: &str) -> String {
@@ -291,6 +311,7 @@ impl Remote {
     }
     async fn stop(&self) -> Result<()> {
         self.closed.store(true, Ordering::SeqCst);
+        self.retired.cancel();
         let _lock = self.stop_lock.lock().await;
         if self.stopped.load(Ordering::SeqCst) {
             return Ok(());
@@ -303,6 +324,7 @@ impl Remote {
     }
     fn revoke(self: &Arc<Self>) {
         self.closed.store(true, Ordering::SeqCst);
+        self.retired.cancel();
         if !self.stopped.load(Ordering::SeqCst)
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
@@ -317,18 +339,27 @@ struct CommandGuard(Option<Arc<Remote>>);
 impl Drop for CommandGuard {
     fn drop(&mut self) {
         if let Some(state) = self.0.take() {
-            state.revoke();
+            if state.shared.load(Ordering::SeqCst) {
+                // A parent operation started before the workspace was lent. An
+                // unknown outcome cannot revoke children which now share it.
+                state.quarantine(state.api.options.lifetime_ms);
+            } else {
+                state.revoke();
+            }
         }
     }
 }
 pub struct VercelSandbox {
     state: Arc<Remote>,
-    operations: Mutex<()>,
+    operations: Arc<RwLock<()>>,
 }
 impl VercelSandbox {
     pub async fn shutdown(&self) -> Result<()> {
         self.state.stop().await
     }
+}
+
+impl Operation {
     async fn command(
         &self,
         command: &str,
@@ -337,6 +368,9 @@ impl VercelSandbox {
         sudo: bool,
     ) -> Result<Execution> {
         self.state.active()?;
+        if self.cancellation.is_some() {
+            return self.scoped_command(command, args, cwd, sudo).await;
+        }
         let mut guard = CommandGuard(Some(self.state.clone()));
         let response=self.state.api.request(Method::POST,&self.state.path("cmd"),Some(json!({"command":command,"args":args,"cwd":cwd,"env":{},"sudo":sudo,"wait":true,"logs":true,"timeout":30000}))).await?;
         let result = command_output(response, &self.state.session_id).await?;
@@ -389,52 +423,69 @@ fn archive(path: &str, content: &str) -> Result<Vec<u8>> {
     gzip.flush().map_err(|_| FAILED)?;
     gzip.finish().map_err(|_| FAILED)
 }
-#[async_trait]
-impl Sandbox for VercelSandbox {
-    async fn write(&self, path: &str, content: &str) -> Result<()> {
-        let path = relative_path(path)?;
-        let bytes = archive(&path, content)?;
-        let _lock = self.operations.lock().await;
+impl Operation {
+    async fn upload(&self, cwd: &str, bytes: Vec<u8>) -> Result<()> {
         self.state.active()?;
-        let mut guard = CommandGuard(Some(self.state.clone()));
-        let response = self
+        let mut guard = self.guard();
+        let req = self
             .state
             .api
             .builder(Method::POST, &self.state.path("fs/write"))
             .await?
             .header("content-type", "application/gzip")
-            .header("x-cwd", "/workspace")
-            .body(bytes)
-            .send()
-            .await
-            .map_err(|_| FAILED)?;
-        json_response(response).await?;
-        guard.0 = None;
+            .header("x-cwd", cwd)
+            .body(bytes);
+        if self.cancellation.as_ref().is_some_and(|c| c.is_cancelled()) {
+            return Err(FAILED);
+        }
         self.state.active()?;
-        Ok(())
+        let sent = async { json_response(req.send().await.map_err(|_| FAILED)?).await }.await;
+        if sent.is_err() && self.cancellation.is_some() {
+            self.state.quarantine(self.state.api.options.lifetime_ms);
+        }
+        sent?;
+        guard.0 = None;
+        self.state.active()
+    }
+}
+#[async_trait]
+impl Sandbox for VercelSandbox {
+    fn staging(&self) -> Option<&dyn crate::sandbox::Staging> {
+        Some(self)
+    }
+    async fn write(&self, path: &str, content: &str) -> Result<()> {
+        let bytes = archive(&relative_path(path)?, content)?;
+        self.perform(Access::File, move |op| async move {
+            op.upload("/workspace", bytes).await
+        })
+        .await
     }
     async fn run(&self, command: &str) -> Result<Execution> {
         if command.len() > 8192 {
             return Err(FAILED);
         }
-        let _lock = self.operations.lock().await;
-        self.command("bash", &["-lc", command], "/workspace", false)
-            .await
+        let command = command.to_owned();
+        self.perform(Access::Command, move |op| async move {
+            op.command("bash", &["-lc", &command], "/workspace", false)
+                .await
+        })
+        .await
     }
     async fn remove(&self, path: &str) -> Result<()> {
-        let path = relative_path(path)?;
-        let _lock = self.operations.lock().await;
+        let path = format!("/workspace/{}", relative_path(path)?);
         if self.state.closed.load(Ordering::SeqCst) {
             return self.shutdown().await;
         }
-        let path = format!("/workspace/{path}");
-        let result = self
-            .command("rm", &["-r", "-f", "--", &path], "/workspace", false)
-            .await?;
-        if result.exit_code != 0 {
-            return Err(FAILED);
-        }
-        Ok(())
+        self.perform(Access::Cleanup, move |op| async move {
+            let result = op
+                .command("rm", &["-r", "-f", "--", &path], "/workspace", false)
+                .await?;
+            if result.exit_code != 0 {
+                return Err(FAILED);
+            }
+            Ok(())
+        })
+        .await
     }
 }
 
@@ -450,6 +501,9 @@ fn absolute_file_path(path: &str) -> Result<()> {
 }
 #[async_trait]
 impl Workspace for VercelSandbox {
+    fn share_with_children(&self) {
+        self.state.shared.store(true, Ordering::SeqCst);
+    }
     fn identity(&self) -> &str {
         &self.state.session_id
     }
@@ -458,7 +512,51 @@ impl Workspace for VercelSandbox {
     }
     async fn read_text(&self, path: &str) -> Result<Option<String>> {
         absolute_file_path(path)?;
-        let _lock = self.operations.lock().await;
+        let path = path.to_owned();
+        self.perform(Access::File, move |op| async move {
+            op.read_regular(&path).await
+        })
+        .await
+    }
+    async fn write_text(&self, path: &str, content: &str) -> Result<()> {
+        absolute_file_path(path)?;
+        if path.ends_with('/') || content.len() > FILE_LIMIT {
+            return Err(FAILED);
+        }
+        let bytes = archive(path.trim_start_matches('/'), content)?;
+        self.perform(Access::File, move |op| async move {
+            op.upload("/", bytes).await
+        })
+        .await
+    }
+    async fn replace_observed(
+        &self,
+        path: &str,
+        observed: Option<&str>,
+        content: &str,
+    ) -> Result<()> {
+        if !self.state.shared.load(Ordering::SeqCst) {
+            return self.write_text(path, content).await;
+        }
+        absolute_file_path(path)?;
+        if path.ends_with('/') || content.len() > FILE_LIMIT {
+            return Err(FAILED);
+        }
+        let bytes = archive(path.trim_start_matches('/'), content)?;
+        let path = path.to_owned();
+        let observed = observed.map(str::to_owned);
+        self.perform(Access::File, move |op| async move {
+            if op.read_regular(&path).await? != observed {
+                return Err(crate::sandbox::CHANGED);
+            }
+            op.upload("/", bytes).await
+        })
+        .await
+    }
+}
+
+impl Operation {
+    async fn read_regular(&self, path: &str) -> Result<Option<String>> {
         // Reject devices/directories/FIFOs before the provider opens a stream.
         // Path is a positional argument, never executable shell text.
         let check = self
@@ -480,7 +578,15 @@ impl Workspace for VercelSandbox {
         if check.exit_code != 0 {
             return Err(Error("Only regular sandbox files can be read."));
         }
-        let mut guard = CommandGuard(Some(self.state.clone()));
+        let read = self.read_bytes(path);
+        if let Some(cancel) = &self.cancellation {
+            tokio::select! {biased; ()=cancel.cancelled()=>Err(FAILED), result=read=>result }
+        } else {
+            read.await
+        }
+    }
+    async fn read_bytes(&self, path: &str) -> Result<Option<String>> {
+        let mut guard = self.guard();
         let mut response = self
             .state
             .api
@@ -520,31 +626,6 @@ impl Workspace for VercelSandbox {
         self.state.active()?;
         Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
     }
-    async fn write_text(&self, path: &str, content: &str) -> Result<()> {
-        absolute_file_path(path)?;
-        if path.ends_with('/') || content.len() > FILE_LIMIT {
-            return Err(FAILED);
-        }
-        let bytes = archive(path.trim_start_matches('/'), content)?;
-        let _lock = self.operations.lock().await;
-        self.state.active()?;
-        let mut guard = CommandGuard(Some(self.state.clone()));
-        let response = self
-            .state
-            .api
-            .builder(Method::POST, &self.state.path("fs/write"))
-            .await?
-            .header("content-type", "application/gzip")
-            .header("x-cwd", "/")
-            .body(bytes)
-            .send()
-            .await
-            .map_err(|_| FAILED)?;
-        json_response(response).await?;
-        guard.0 = None;
-        self.state.active()?;
-        Ok(())
-    }
 }
 
 #[derive(Default)]
@@ -555,13 +636,16 @@ struct Output {
     exit: Option<i32>,
 }
 impl Output {
-    fn line(&mut self, line: &[u8], session: &str) -> Result<()> {
+    fn line(&mut self, line: &[u8], session: &str, logs_only: bool) -> Result<()> {
         if line.iter().all(u8::is_ascii_whitespace) {
             return Ok(());
         }
         let value = forge_core::json::parse(std::str::from_utf8(line).map_err(|_| FAILED)?)
             .map_err(|_| FAILED)?;
         if let Some(command) = value.get("command") {
+            if logs_only {
+                return Err(FAILED);
+            }
             let id = command["id"]
                 .as_str()
                 .filter(|s| identifier(s))
@@ -599,7 +683,19 @@ impl Output {
         Ok(())
     }
 }
-async fn command_output(mut response: Response, session: &str) -> Result<Execution> {
+async fn command_output(response: Response, session: &str) -> Result<Execution> {
+    let output = collect_output(response, session, None).await?;
+    Ok(Execution {
+        stdout: output.stdout,
+        stderr: output.stderr,
+        exit_code: output.exit.ok_or(FAILED)?,
+    })
+}
+async fn collect_output(
+    mut response: Response,
+    session: &str,
+    command_id: Option<&str>,
+) -> Result<Output> {
     if !response.status().is_success()
         || response
             .headers()
@@ -609,7 +705,10 @@ async fn command_output(mut response: Response, session: &str) -> Result<Executi
     {
         return Err(FAILED);
     }
-    let mut output = Output::default();
+    let mut output = Output {
+        id: command_id.map(str::to_owned),
+        ..Default::default()
+    };
     let mut pending = Vec::new();
     let mut wire = 0;
     while let Some(chunk) = response.chunk().await.map_err(|_| FAILED)? {
@@ -622,14 +721,10 @@ async fn command_output(mut response: Response, session: &str) -> Result<Executi
             if end > LINE_LIMIT {
                 return Err(FAILED);
             }
-            output.line(&pending[..end], session)?;
+            output.line(&pending[..end], session, command_id.is_some())?;
             pending.drain(..=end);
-            if let Some(exit_code) = output.exit {
-                return Ok(Execution {
-                    stdout: output.stdout,
-                    stderr: output.stderr,
-                    exit_code,
-                });
+            if output.exit.is_some() {
+                return Ok(output);
             }
         }
         if pending.len() > LINE_LIMIT {
@@ -637,13 +732,9 @@ async fn command_output(mut response: Response, session: &str) -> Result<Executi
         }
     }
     if !pending.is_empty() {
-        output.line(&pending, session)?;
+        output.line(&pending, session, command_id.is_some())?;
     }
-    Ok(Execution {
-        stdout: output.stdout,
-        stderr: output.stderr,
-        exit_code: output.exit.ok_or(FAILED)?,
-    })
+    Ok(output)
 }
 
 #[cfg(test)]

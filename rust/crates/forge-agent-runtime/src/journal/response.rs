@@ -127,16 +127,17 @@ impl Store {
         {
             return Err(LOST);
         }
-        let (next, events) =
+        let (mut next, events) =
             owner_state.canonical_input(channel, &original_state, request, decision)?;
-        let text = javascript_stringify(&next.snapshot());
-        if text.len() > LIMIT {
-            return Err(INVALID);
-        }
         let generation = next_generation(
             head.as_ref()
                 .map_or(original.input_generation, |head| head.generation),
         )?;
+        next.bind_input_generation(generation as u64)?;
+        let text = javascript_stringify(&next.snapshot());
+        if text.len() > LIMIT {
+            return Err(INVALID);
+        }
         sqlx::query("UPDATE forge_runtime.sessions SET revision=$2,engine_state=$3::jsonb,epoch=$4,lease_owner=NULL,lease_until=NULL,continued_by_run_id=NULL,updated_at=$5,input_generation=$6 WHERE run_id=$1")
             .bind(run_id).bind(next.revision() as i64).bind(text).bind(original.epoch.checked_add(1).ok_or(LOST)?).bind(at).bind(generation).execute(&mut *tx).await.map_err(|_|FAILED)?;
         append(&mut tx, channel, &original, &events, at, false).await?;

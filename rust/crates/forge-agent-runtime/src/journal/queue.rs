@@ -560,12 +560,14 @@ impl Store {
                 earlier_limits.push(intent.request_id.to_string());
             }
         }
-        let (next, events) = owner_state.canonical_inputs_with_limits(
+        let (mut next, events) = owner_state.canonical_inputs_with_limits(
             channel,
             &original_state,
             &responses,
             &earlier_limits,
         )?;
+        let generation = next_generation(head.generation)?;
+        next.bind_input_generation(generation as u64)?;
         let text = javascript_stringify(&next.snapshot());
         if text.len() > LIMIT {
             return Err(INVALID);
@@ -580,7 +582,6 @@ impl Store {
             tx.commit().await.map_err(|_| FAILED)?;
             return Err(LOST);
         }
-        let generation = next_generation(head.generation)?;
         sqlx::query("UPDATE forge_runtime.sessions SET revision=$2,engine_state=$3::jsonb,epoch=$4,lease_owner=NULL,lease_until=NULL,continued_by_run_id=NULL,input_generation=$5,updated_at=$6 WHERE run_id=$1")
             .bind(original.run_id).bind(next.revision() as i64).bind(text).bind(original.epoch.checked_add(1).ok_or(LOST)?).bind(generation).bind(at).execute(&mut *tx).await.map_err(|_|FAILED)?;
         append(&mut tx, channel, &original, &events, at, false).await?;

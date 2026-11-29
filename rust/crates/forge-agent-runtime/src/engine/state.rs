@@ -32,6 +32,7 @@ pub enum Decision {
 pub(super) enum CallPhase {
     Queued,
     Calling,
+    Delegated,
     Waiting,
     Complete,
     Cancelled,
@@ -68,6 +69,14 @@ pub struct State {
     pub(super) messages: Vec<Value>,
     pub(super) calls: Vec<Call>,
     pub(super) next_call: usize,
+    #[serde(default)]
+    pub(super) input_generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) children: Option<super::children::Batch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) child: Option<super::children::Role>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) child_inputs: BTreeMap<String, super::input::ChildInput>,
     pub(super) input_tokens: u64,
     pub(super) output_tokens: u64,
     #[serde(default)]
@@ -127,6 +136,10 @@ impl State {
             messages,
             calls: vec![],
             next_call: 0,
+            input_generation: 0,
+            children: None,
+            child: None,
+            child_inputs: BTreeMap::new(),
             input_tokens: 0,
             output_tokens: 0,
             decisions: BTreeMap::new(),
@@ -172,14 +185,26 @@ impl State {
         }
         // A new deployment supplies the current instructions while preserving
         // the private conversation and any exact pending tool input binding.
-        if state
-            .messages
-            .first()
-            .is_some_and(|v| v["role"] == "system" && v["content"].is_string())
-        {
-            state.messages[0] = json!({"role":"system","content":INSTRUCTIONS});
+        state.refresh_instructions();
+        if let Some(children) = &mut state.children {
+            for child in children
+                .slots
+                .iter_mut()
+                .filter_map(|slot| slot.state.as_mut())
+            {
+                child.refresh_instructions();
+            }
         }
         Ok(state)
+    }
+    fn refresh_instructions(&mut self) {
+        if self
+            .messages
+            .first()
+            .is_some_and(|message| message["role"] == "system" && message["content"].is_string())
+        {
+            self.messages[0] = json!({"role":"system","content":INSTRUCTIONS});
+        }
     }
     /// Only the owning journal may call this after observing a terminal or
     /// cancelled parent. Incomplete tools get explicit outcomes, never retries.
@@ -189,7 +214,7 @@ impl State {
             let results=self.calls.iter().map(|call| {
                 let output=match call.phase {
                     CallPhase::Complete => call.output.clone().unwrap_or_else(||json!({"type":"error-text","value":"The previous tool result is unavailable."})),
-                    CallPhase::Calling => json!({"type":"error-text","value":"The previous run ended before this tool's outcome could be confirmed. Check the current state before repeating the action."}),
+                    CallPhase::Calling | CallPhase::Delegated => json!({"type":"error-text","value":"The previous run ended before this tool's outcome could be confirmed. Check the current state before repeating the action."}),
                     _ => json!({"type":"execution-denied","reason":"The previous run ended before this tool was executed."}),
                 };
                 json!({"type":"tool-result","toolCallId":call.id,"toolName":call.name,"output":output})
@@ -246,10 +271,19 @@ impl State {
     pub(crate) fn expire(mut self) -> Result<Self> {
         self.revision = self.revision.checked_add(1).ok_or(INVALID)?;
         self.phase = Phase::Failed;
+        self.children = None;
+        self.child_inputs.clear();
         self.compaction.active = None;
         self.budget.pending = None;
         self.validate_structure()?;
         Ok(self)
+    }
+    pub(crate) fn bind_input_generation(&mut self, generation: u64) -> Result<()> {
+        if generation > 9_007_199_254_740_991 || self.child.is_some() {
+            return Err(INVALID);
+        }
+        self.input_generation = generation;
+        Ok(())
     }
     pub fn revision(&self) -> u64 {
         self.revision
@@ -267,7 +301,12 @@ impl State {
         (self.input_tokens, self.output_tokens)
     }
     pub fn pending_request(&self) -> Option<&str> {
-        self.pending_input.batch.as_ref()?.requests.first()?["requestId"].as_str()
+        self.pending_input
+            .batch
+            .as_ref()
+            .and_then(|batch| batch.requests.first())
+            .and_then(|request| request["requestId"].as_str())
+            .or_else(|| self.child_inputs.keys().next().map(String::as_str))
     }
     pub(crate) fn validate(&self, channel: &Channel) -> Result<()> {
         let b = &self.binding;
@@ -282,6 +321,7 @@ impl State {
         self.validate_structure()
     }
     pub(super) fn validate_structure(&self) -> Result<()> {
+        super::children::validate(self)?;
         self.validate_budget()?;
         self.validate_questions()?;
         if self.compaction.last_input_tokens.is_some()
@@ -320,6 +360,7 @@ impl State {
         }
         let b = &self.binding;
         if self.version != 1
+            || self.input_generation > 9_007_199_254_740_991
             || self.revision >= 9_007_199_254_740_991
             || self.step >= 9_007_199_254_740_991
             || self.calls.len() > 128
@@ -347,6 +388,7 @@ impl State {
         if self.phase == Phase::Waiting
             && self.budget.pending.is_none()
             && self.pending_input.batch.is_none()
+            && self.child_inputs.is_empty()
             && !self.calls.get(self.next_call).is_some_and(|c| {
                 c.phase == CallPhase::Waiting
                     && c.request_id.is_some()
@@ -358,15 +400,29 @@ impl State {
         }
         let mut ids = std::collections::HashSet::new();
         for (index, c) in self.calls.iter().enumerate() {
+            let structured = c.name == "final_output"
+                && self
+                    .child
+                    .as_ref()
+                    .is_some_and(|role| role.output_schema.is_some());
             if c.id.is_empty()
                 || c.id.len() > 1024
                 || c.name.is_empty()
                 || c.name.len() > 1024
-                || !c.input.is_object()
+                || !(c.input.is_object() || structured)
+                || c.phase == CallPhase::Delegated
+                    && (self.child.is_some()
+                        || c.name != "agent"
+                        || c.output.is_some()
+                        || c.input_hash.is_none()
+                        || c.request_id.is_some()
+                        || c.decision.is_some())
                 || !ids.insert(&c.id)
                 || (index < self.next_call
-                    && (!matches!(c.phase, CallPhase::Complete | CallPhase::Waiting)
-                        || c.phase == CallPhase::Complete && c.output.is_none()))
+                    && (!matches!(
+                        c.phase,
+                        CallPhase::Complete | CallPhase::Waiting | CallPhase::Delegated
+                    ) || c.phase == CallPhase::Complete && c.output.is_none()))
             {
                 return Err(INVALID);
             }
@@ -381,6 +437,14 @@ impl State {
                         } else {
                             Err(error)
                         }
+                    })
+                    .or_else(|_| match (c.name.as_str(), &self.child) {
+                        ("agent", None) => crate::subagent::agent_input(c.input.clone()),
+                        ("final_output", Some(role)) => crate::subagent::validate_final(
+                            role.output_schema.as_ref().ok_or(INVALID)?,
+                            &c.input,
+                        ),
+                        _ => Err(INVALID),
                     })
                     .map_err(|_| INVALID)?;
                 if input != c.input || forge_core::agents::approval::input_hash(&input) != *hash {

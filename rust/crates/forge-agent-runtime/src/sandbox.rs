@@ -16,22 +16,52 @@ pub struct Execution {
 /// No user-supplied command is ever passed to a host shell by this library.
 #[async_trait]
 pub trait Sandbox: Send + Sync {
+    fn staging(&self) -> Option<&dyn Staging> {
+        None
+    }
     async fn write(&self, path: &str, content: &str) -> Result<()>;
     async fn run(&self, command: &str) -> Result<Execution>;
     async fn remove(&self, path: &str) -> Result<()>;
+}
+/// Persistent sandboxes reserve a provider-owned staging directory outside the
+/// user's workspace. Each operation addresses a host-generated ID in one VM.
+#[async_trait]
+pub trait Staging: Send + Sync {
+    fn path(&self, id: uuid::Uuid) -> String;
+    async fn reserve(&self, id: uuid::Uuid) -> Result<()>;
+    async fn put(&self, id: uuid::Uuid, filename: &str, contents: &str) -> Result<()>;
+    async fn release(&self, id: uuid::Uuid) -> Result<()>;
 }
 /// Filesystem access is always inside the isolated sandbox. Implementations
 /// bound reads before allocating, reject non-regular files, and retain the
 /// Sandbox cancellation/drop guarantees. The identity changes on replacement.
 #[async_trait]
 pub trait Workspace: Sandbox {
+    /// The owner is lending this live workspace to sibling executions. Remote
+    /// providers must scope cancellation to an individual borrowed operation.
+    fn share_with_children(&self) {}
     fn identity(&self) -> &str;
     fn is_usable(&self) -> bool {
         true
     }
     async fn read_text(&self, path: &str) -> Result<Option<String>>;
     async fn write_text(&self, path: &str, content: &str) -> Result<()>;
+    /// The framework has already checked the caller's own file stamp. A shared
+    /// provider must compare again under its write lock before replacing bytes.
+    async fn replace_observed(
+        &self,
+        path: &str,
+        observed: Option<&str>,
+        content: &str,
+    ) -> Result<()> {
+        if self.read_text(path).await?.as_deref() != observed {
+            return Err(CHANGED);
+        }
+        self.write_text(path, content).await
+    }
 }
+pub(crate) const CHANGED: Error =
+    Error("The file has changed since it was read. Read it again before modifying it.");
 pub const FILE_LIMIT: usize = 2 * 1024 * 1024;
 #[derive(Clone)]
 pub struct Cancellation(watch::Sender<bool>);
@@ -61,41 +91,83 @@ impl Cancellation {
 }
 pub(crate) struct Directory {
     sandbox: Arc<dyn Sandbox>,
-    path: Option<String>,
+    id: uuid::Uuid,
+    relative: String,
+    pub absolute: String,
+    armed: bool,
 }
 impl Directory {
-    pub fn new(sandbox: Arc<dyn Sandbox>, path: String) -> Self {
+    pub fn new(sandbox: Arc<dyn Sandbox>, kind: &str) -> Self {
+        let id = uuid::Uuid::new_v4();
+        let relative = format!("{kind}/{id}");
+        let absolute = sandbox.staging().map_or_else(
+            || format!("/workspace/{relative}"),
+            |staging| staging.path(id),
+        );
+        let armed = sandbox.staging().is_none();
         Self {
             sandbox,
-            path: Some(path),
+            id,
+            relative,
+            absolute,
+            armed,
         }
     }
-    pub async fn finish<T>(mut self, result: Result<T>) -> Result<T> {
-        let cleanup = timeout(
-            Duration::from_secs(5),
-            self.sandbox.remove(self.path.as_deref().unwrap()),
-        )
-        .await;
-        // Remain armed during cleanup: dropping the caller also retries cleanup.
-        self.path = None;
-        match result {
-            Err(e) => Err(e),
-            Ok(v) => {
-                cleanup.map_err(|_| Error("Sandbox cleanup timed out."))??;
-                Ok(v)
-            }
+    pub async fn reserve(&mut self) -> Result<()> {
+        if let Some(staging) = self.sandbox.staging() {
+            staging.reserve(self.id).await?;
+            self.armed = true;
         }
+        Ok(())
+    }
+    pub async fn write(&self, filename: &str, contents: &str) -> Result<()> {
+        if let Some(staging) = self.sandbox.staging() {
+            staging.put(self.id, filename, contents).await
+        } else {
+            self.sandbox
+                .write(&format!("{}/{filename}", self.relative), contents)
+                .await
+        }
+    }
+    // Hand off before the first await. A caller that times out or disappears
+    // cannot abandon a submitted release. Only the provider holds its retry
+    // state, tied to the exact session; dropping the VM owner still stops it.
+    fn submit_cleanup(&mut self) -> Option<tokio::task::JoinHandle<Result<()>>> {
+        if !self.armed {
+            return None;
+        }
+        let runtime = tokio::runtime::Handle::try_current().ok()?;
+        self.armed = false;
+        let sandbox = self.sandbox.clone();
+        let id = self.id;
+        let relative = self.relative.clone();
+        Some(runtime.spawn(async move {
+            let release = async {
+                if let Some(staging) = sandbox.staging() {
+                    staging.release(id).await
+                } else {
+                    sandbox.remove(&relative).await
+                }
+            };
+            timeout(Duration::from_secs(5), release)
+                .await
+                .map_err(|_| Error("Sandbox cleanup timed out."))?
+        }))
+    }
+    pub async fn finish<T>(mut self, result: Result<T>) -> Result<T> {
+        if !self.armed {
+            return result;
+        }
+        let cleanup = self
+            .submit_cleanup()
+            .ok_or(Error("Sandbox cleanup is unavailable."))?
+            .await
+            .map_err(|_| Error("Sandbox cleanup was interrupted."))?;
+        result.and_then(|value| cleanup.map(|()| value))
     }
 }
 impl Drop for Directory {
     fn drop(&mut self) {
-        if let Some(path) = self.path.take()
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            let sandbox = self.sandbox.clone();
-            runtime.spawn(async move {
-                let _ = timeout(Duration::from_secs(5), sandbox.remove(&path)).await;
-            });
-        }
+        drop(self.submit_cleanup());
     }
 }

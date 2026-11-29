@@ -971,3 +971,6 @@ async fn cancelled_projection_retains_proven_earlier_input_and_questions_but_dis
         "ignored"
     );
 }
+
+#[path = "child_input_engine.rs"]
+mod child_input_engine;

@@ -58,6 +58,7 @@ struct Provider {
     stall: bool,
     requests: Mutex<Vec<Value>>,
     continuation: Mutex<Option<Vec<u8>>>,
+    script: Mutex<std::collections::VecDeque<(Vec<u8>, bool)>>,
 }
 async fn handle(State(state): State<Arc<Provider>>, request: Request) -> Response<Body> {
     let (parts, body) = request.into_parts();
@@ -75,12 +76,16 @@ async fn handle(State(state): State<Arc<Provider>>, request: Request) -> Respons
     } else {
         None
     };
-    let wire = next.as_ref().unwrap_or(&state.wire);
+    let scripted = state.script.lock().unwrap().pop_front();
+    let (wire, stall) = scripted
+        .as_ref()
+        .map(|(bytes, stall)| (bytes, *stall))
+        .unwrap_or_else(|| (next.as_ref().unwrap_or(&state.wire), state.stall));
     let chunks: Vec<_> = wire
         .chunks(7)
         .map(|v| Ok::<_, std::io::Error>(v.to_vec()))
         .collect();
-    let source = stream::iter(chunks).chain(stream::unfold(state.stall, |stall| async move {
+    let source = stream::iter(chunks).chain(stream::unfold(stall, |stall| async move {
         if stall {
             std::future::pending::<()>().await;
         }
@@ -107,6 +112,7 @@ impl Server {
             stall,
             requests: Mutex::new(vec![]),
             continuation: Mutex::new(None),
+            script: Mutex::default(),
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -457,9 +463,19 @@ async fn credential_acquisition_is_cancelled_and_sink_failures_stop_generation()
     assert_eq!(sink.events.len(), 1);
 }
 
-struct TurnJournal(Mutex<(forge_agent_runtime::engine::State, Vec<Value>)>);
+struct TurnJournal(
+    Mutex<(forge_agent_runtime::engine::State, Vec<Value>)>,
+    Notify,
+);
 #[async_trait]
 impl forge_agent_runtime::engine::Journal for TurnJournal {
+    async fn guard(&self, revision: u64) -> Result<()> {
+        if self.0.lock().unwrap().0.revision() == revision {
+            Ok(())
+        } else {
+            Err(Error("Stale private output."))
+        }
+    }
     async fn commit(
         &self,
         expected: u64,
@@ -472,6 +488,7 @@ impl forge_agent_runtime::engine::Journal for TurnJournal {
         }
         data.0 = next.clone();
         data.1.extend_from_slice(events);
+        self.1.notify_one();
         Ok(())
     }
     async fn append(&self, revision: u64, event: Value) -> Result<()> {
@@ -526,7 +543,7 @@ async fn native_http_model_and_capability_transports_complete_a_real_turn_for_ea
             vec![json!({"role":"user","content":[{"type":"text","text":"Get the Forge team."}]})],
         )
         .unwrap();
-        let journal = TurnJournal(Mutex::new((state.clone(), vec![])));
+        let journal = TurnJournal(Mutex::new((state.clone(), vec![])), Notify::new());
         let engine = Engine::new(
             Arc::new(HttpModel::new(server.origin.clone(), None).unwrap()),
             Arc::new(Executor {
@@ -574,6 +591,183 @@ async fn native_http_model_and_capability_transports_complete_a_real_turn_for_ea
         assert_eq!(
             state.history().last().unwrap()["content"][0]["text"],
             "Hello hé😀"
+        );
+    }
+}
+
+#[tokio::test]
+async fn structured_child_tool_accepts_scalar_arguments_only_when_offered() {
+    let prompt = [json!({"role":"user","content":[{"type":"text","text":"Return the answer."}]})];
+    let descriptor =
+        [json!({"type":"function","name":"final_output","inputSchema":{"type":"integer"}})];
+    for (name, offered, valid) in [
+        ("final_output", true, true),
+        ("final_output", false, false),
+        ("get_team", true, false),
+    ] {
+        let events = [
+            json!({"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"result","type":"function","function":{"name":name,"arguments":"42"}}]}}]}),
+            json!({"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}),
+        ];
+        let body = events
+            .iter()
+            .map(|event| format!("data: {event}\n\n"))
+            .collect::<String>()
+            + "data: [DONE]\n\n";
+        let server = Server::new(
+            body.into_bytes(),
+            StatusCode::OK,
+            "text/event-stream",
+            false,
+        )
+        .await;
+        let model = HttpModel::new(server.origin.clone(), None).unwrap();
+        let result = model
+            .generate(
+                &channel("custom-openai"),
+                Turn {
+                    prompt: &prompt,
+                    tools: if offered { &descriptor } else { &[] },
+                    max_output_tokens: Some(20),
+                    deadline: Instant::now() + Duration::from_secs(10),
+                    purpose: forge_agent_runtime::model::transport::Purpose::Response,
+                },
+                &Cancellation::default(),
+                &mut Recording::default(),
+            )
+            .await;
+        assert_eq!(result.is_ok(), valid);
+        if let Ok(completion) = result {
+            assert_eq!(completion.content[0]["input"], 42);
+        }
+    }
+}
+
+#[tokio::test]
+async fn reported_anthropic_usage_survives_interrupted_root_and_child_streams() {
+    use forge_agent_runtime::{
+        callback::HttpCapabilities,
+        engine::{Engine, Phase, State as AgentState},
+        execution::Features,
+        tools::Executor,
+    };
+
+    fn response(mode: &str, interrupted: bool) -> Vec<u8> {
+        let fixture: Value =
+            serde_json::from_str(include_str!("../../../reference-fixtures.json")).unwrap();
+        let mut events = fixture["modelStreams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["protocol"] == "anthropic" && v["mode"] == mode)
+            .unwrap()["events"]
+            .as_array()
+            .unwrap()
+            .clone();
+        if mode == "tool" {
+            events[1]["content_block"]["name"] = json!("agent");
+            events[2]["delta"]["partial_json"] = json!("{\"message\":");
+            events[3]["delta"]["partial_json"] = json!("\"Answer once\"}");
+        }
+        if interrupted {
+            // The provider has reported both input and output, but has not
+            // terminally acknowledged its answer with message_stop.
+            assert_eq!(events.pop().unwrap()["type"], "message_stop");
+            let last = events.last_mut().unwrap();
+            last["usage"]["output_tokens"] = json!(4);
+            last["delta"] = json!({});
+            // Repeated cumulative observations represent the same work.
+            let repeated = last.clone();
+            events.push(repeated);
+        }
+        events
+            .iter()
+            .map(|v| format!("data: {v}\n\n"))
+            .collect::<String>()
+            .into_bytes()
+    }
+    for child in [false, true] {
+        let server = Server::new(vec![], StatusCode::OK, "text/event-stream", false).await;
+        {
+            let mut script = server.state.script.lock().unwrap();
+            if child {
+                script.push_back((response("tool", false), false));
+            }
+            script.push_back((response("text", true), true));
+            script.push_back((response("text", false), false));
+            if child {
+                script.push_back((response("text", false), false));
+            }
+        }
+        let channel = channel("anthropic");
+        let mut state = AgentState::new(
+            &channel,
+            vec![json!({"role":"user","content":[{"type":"text","text":"Answer."}]})],
+        )
+        .unwrap();
+        let journal = TurnJournal(Mutex::new((state.clone(), vec![])), Notify::new());
+        let engine = Engine::new(
+            Arc::new(HttpModel::new(server.origin.clone(), None).unwrap()),
+            Arc::new(Executor {
+                capabilities: Arc::new(HttpCapabilities::new(server.origin.clone(), None).unwrap()),
+                sandbox: None,
+                features: Features::default(),
+            }),
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let cancel = Cancellation::default();
+        let interrupted_usage = if child { (26, 9) } else { (13, 4) };
+        // Dropping the pending owner also drops all borrowed child futures.
+        tokio::select! {
+            phase = engine.drive(&channel, &mut state, &journal, &cancel, deadline) => panic!("stream ended before owner replacement: {phase:?}"),
+            () = async {
+                loop {
+                    if journal.0.lock().unwrap().0.usage() == interrupted_usage {
+                        break;
+                    }
+                    journal.1.notified().await;
+                }
+            } => {}
+        }
+        state = AgentState::restore(journal.0.lock().unwrap().0.snapshot(), &channel).unwrap();
+        assert_eq!(state.usage(), interrupted_usage);
+        assert_eq!(
+            engine
+                .drive(&channel, &mut state, &journal, &cancel, deadline)
+                .await
+                .unwrap(),
+            Phase::Complete
+        );
+        let attempts = if child { 4 } else { 2 };
+        let expected = (13 * attempts, 5 * attempts - 1);
+        assert_eq!(
+            server.state.requests.lock().unwrap().len(),
+            attempts as usize
+        );
+        assert_eq!(state.usage(), expected);
+        let public = journal
+            .0
+            .lock()
+            .unwrap()
+            .1
+            .iter()
+            .enumerate()
+            .flat_map(|(i, e)| {
+                forge_core::agents::eve::normalize(e.clone(), "partial-fixture", Some(i as f64))
+                    .unwrap()
+            })
+            .filter(|e| e["type"] == "run.usage")
+            .collect::<Vec<_>>();
+        let sum = |key: &str| {
+            public
+                .iter()
+                .map(|e| e["payload"][key].as_u64().unwrap())
+                .sum::<u64>()
+        };
+        assert_eq!((sum("inputTokens"), sum("outputTokens")), expected);
+        assert_eq!(
+            (sum("cachedInputTokens"), sum("cacheWriteTokens")),
+            (2 * attempts, attempts)
         );
     }
 }

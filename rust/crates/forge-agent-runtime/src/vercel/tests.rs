@@ -20,6 +20,9 @@ struct FixtureState {
     name: StdMutex<String>,
     mode: AtomicUsize,
     stops: AtomicUsize,
+    admit: tokio::sync::Notify,
+    upload: tokio::sync::Notify,
+    killed: tokio::sync::watch::Sender<bool>,
 }
 struct Fixture {
     state: Arc<FixtureState>,
@@ -174,6 +177,9 @@ async fn handler(State(state): State<Arc<FixtureState>>, request: Request) -> Ht
         }
         return response(StatusCode::OK, json!({"session":value}));
     }
+    if mode == 33 && path.ends_with("/fs/write") {
+        state.upload.notified().await;
+    }
     if path.ends_with("/fs/write") {
         return if mode == 10 {
             response(
@@ -212,6 +218,48 @@ async fn handler(State(state): State<Arc<FixtureState>>, request: Request) -> Ht
                 .body(Body::from(vec![b'a', 0xff, b'\n']))
                 .unwrap(),
         };
+    }
+    if path.ends_with("/cmd") && body.get("wait").is_none() {
+        let mut current = command(None);
+        if body["args"] == json!(["-lc", "sleep child"]) {
+            current["id"] = json!("cmd_child");
+            if mode == 30 {
+                state.admit.notified().await;
+            }
+        }
+        if mode == 32 {
+            current["sessionId"] = json!("unrelated-session");
+        }
+        return response(StatusCode::OK, json!({"command":current}));
+    }
+    if let Some((_, entry)) = path.split_once("/cmd/") {
+        let (id, action) = entry.split_once('/').unwrap_or((entry, "wait"));
+        let mut current = command(None);
+        current["id"] = json!(id);
+        match action {
+            "logs" => {
+                return HttpResponse::builder()
+                    .header("content-type", "application/x-ndjson")
+                    .body(Body::from(
+                        "{\"stream\":\"stdout\",\"data\":\"shared output\"}\n",
+                    ))
+                    .unwrap();
+            }
+            "kill" => {
+                if mode != 31 || body["signal"] == 9 {
+                    state.killed.send_replace(true);
+                }
+            }
+            "wait" => {
+                if id == "cmd_child" {
+                    let mut killed = state.killed.subscribe();
+                    killed.wait_for(|done| *done).await.unwrap();
+                }
+                current["exitCode"] = json!(0);
+            }
+            _ => return response(StatusCode::NOT_FOUND, json!({})),
+        }
+        return response(StatusCode::OK, json!({"command":current}));
     }
     if path.ends_with("/cmd") {
         let bootstrap = body["sudo"] == true;
@@ -579,4 +627,177 @@ async fn dropping_a_file_stream_revokes_the_sandbox() {
     let _ = task.await;
     fixture.wait_path("/stop").await;
     assert!(sandbox.read_text("/workspace/a").await.is_err());
+}
+
+#[tokio::test]
+async fn shared_commands_match_sdk_and_cancel_only_the_affected_command() {
+    let reference: Value =
+        serde_json::from_str(include_str!("../../../../reference-fixtures.json")).unwrap();
+    let reference = &reference["sandboxProtocol"]["detached"];
+    for mode in [30, 31] {
+        let f = Fixture::new().await;
+        let vm = f.factory().create().await.unwrap();
+        vm.share_with_children();
+        f.mode(mode);
+        f.state.requests.lock().unwrap().clear();
+        let child = tokio::spawn({
+            let vm = vm.clone();
+            async move { vm.run("sleep child").await }
+        });
+        f.wait_path(if mode == 30 {
+            "/cmd"
+        } else {
+            "/cmd/cmd_child/logs"
+        })
+        .await;
+        child.abort();
+        let _ = child.await;
+        let sibling = vm.run("echo shared").await.unwrap();
+        assert_eq!(sibling.stdout, reference["stdout"].as_str().unwrap());
+        assert_eq!(
+            sibling.exit_code,
+            reference["exitCode"].as_i64().unwrap() as i32
+        );
+        // In the first case the provider assigned an ID but delayed returning it.
+        // The abandoned child must still consume that acknowledgement and kill it.
+        f.state.admit.notify_one();
+        // A subsequent upload needs exclusive access and hence waits for the
+        // abandoned command's exact exit confirmation (including escalation).
+        tokio::time::timeout(Duration::from_secs(10), vm.write("sentinel", "ready"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(vm.is_usable());
+        assert_eq!(f.state.stops.load(Ordering::SeqCst), 0);
+        let requests = f.state.requests.lock().unwrap().clone();
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|r| r["body"]["args"] == json!(["-lc", "sleep child"]))
+                .count(),
+            1
+        );
+        let signals: Vec<_> = requests
+            .iter()
+            .filter(|r| r["path"].as_str().unwrap().ends_with("/cmd_child/kill"))
+            .map(|r| r["body"]["signal"].as_i64().unwrap())
+            .collect();
+        assert_eq!(signals, if mode == 30 { vec![15] } else { vec![15, 9] });
+        // Compare native requests to the installed SDK, preserving both command
+        // identity and query fields while allowing credential renewal per request.
+        for expected in reference["requests"].as_array().unwrap() {
+            let path = expected["path"].as_str().unwrap();
+            let wanted = if path.ends_with("/kill") {
+                path.replace("cmd_fixture", "cmd_child")
+            } else {
+                path.to_owned()
+            };
+            assert!(
+                requests.iter().any(|r| r["path"] == wanted
+                    && r["method"] == expected["method"]
+                    && r["query"] == expected["query"]
+                    && r["body"] == expected["body"]),
+                "{expected}"
+            );
+        }
+        assert!(
+            !requests
+                .iter()
+                .any(|r| r["path"].as_str().unwrap().ends_with("/cmd_fixture/kill"))
+        );
+        vm.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn shared_upload_finishes_before_another_mutation_and_unknown_commands_are_quarantined() {
+    let f = Fixture::new().await;
+    let vm = f.factory().create().await.unwrap();
+    vm.share_with_children();
+    f.mode(33);
+    let upload = tokio::spawn({
+        let vm = vm.clone();
+        async move { vm.write("shared", "bytes").await }
+    });
+    f.wait_path("/fs/write").await;
+    upload.abort();
+    let _ = upload.await;
+    f.mode(0);
+    let mut child = tokio::spawn({
+        let vm = vm.clone();
+        async move { vm.run("echo shared").await }
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), &mut child)
+            .await
+            .is_err()
+    );
+    f.state.upload.notify_one();
+    assert_eq!(child.await.unwrap().unwrap().exit_code, 0);
+    f.mode(32);
+    assert!(vm.run("ambiguous").await.is_err());
+    f.mode(0);
+    assert!(vm.run("quarantined").await.is_err());
+    let reqs = f.state.requests.lock().unwrap().clone();
+    assert!(
+        !reqs
+            .iter()
+            .any(|r| r["body"]["args"] == json!(["-lc", "quarantined"]))
+    );
+    assert!(
+        !reqs
+            .iter()
+            .any(|r| r["path"].as_str().unwrap().ends_with("/kill"))
+    );
+    assert_eq!(f.state.stops.load(Ordering::SeqCst), 0);
+    vm.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn abandoned_staging_cleanup_survives_quarantine_and_targets_only_its_slot() {
+    use crate::sandbox::{Directory, Staging};
+    let f = Fixture::new().await;
+    let vm = f.factory().create().await.unwrap();
+    vm.share_with_children();
+    let mut scratch = Directory::new(vm.clone(), "programs");
+    scratch.reserve().await.unwrap();
+    scratch.write("program.js", "temporary").await.unwrap();
+    let path = scratch.absolute.clone();
+    let sibling = uuid::Uuid::new_v4();
+    vm.reserve(sibling).await.unwrap();
+    f.mode(32);
+    assert!(vm.run("uncertain").await.is_err());
+    f.mode(0);
+    assert!(
+        vm.state.quarantined_until().unwrap()
+            > tokio::time::Instant::now() + Duration::from_secs(29)
+    );
+    // Keep the real provider deadline assertion and shorten only its wait.
+    *vm.state.quarantine_until.lock().unwrap() =
+        Some(tokio::time::Instant::now() + Duration::from_millis(200));
+    drop(scratch);
+    let cleanup_command = |r: &Value| r["body"]["command"] == "rm";
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert!(!f.state.requests.lock().unwrap().iter().any(cleanup_command));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if f.state.requests.lock().unwrap().iter().any(cleanup_command) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    vm.write("sentinel", "ready").await.unwrap(); // waits for the exact exit receipt
+    let requests = f.state.requests.lock().unwrap().clone();
+    let removed: Vec<_> = requests.iter().filter(|r| cleanup_command(r)).collect();
+    assert_eq!(removed.len(), 1);
+    assert_eq!(
+        removed[0]["body"]["args"],
+        json!(["-r", "-f", "--one-file-system", "--", path])
+    );
+    assert_ne!(path, vm.path(sibling));
+    assert_eq!(f.state.stops.load(Ordering::SeqCst), 0);
+    vm.shutdown().await.unwrap();
 }

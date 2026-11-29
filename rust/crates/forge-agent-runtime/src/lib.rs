@@ -13,6 +13,7 @@ pub mod http;
 pub mod journal;
 pub mod model;
 pub mod sandbox;
+mod subagent;
 pub mod tools;
 pub mod vercel;
 pub mod web;

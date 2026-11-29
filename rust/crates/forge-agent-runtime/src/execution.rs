@@ -9,7 +9,6 @@ use forge_core::canonical::javascript_stringify;
 use serde_json::{Value, json};
 use std::{future::Future, sync::Arc};
 use tokio::time::{Duration, Instant, timeout_at};
-use uuid::Uuid;
 
 const OUTPUT_LIMIT: usize = 128 * 1024;
 const CALL_MARKER: &str = "__FORGE_CALL__";
@@ -73,22 +72,23 @@ pub async fn run_code(
     }
     let budget = Budget::new(cancellation, input["timeoutMs"].as_u64().unwrap());
     budget.check()?;
-    let directory = format!("code/{}", Uuid::new_v4());
-    let cleanup = Directory::new(sandbox.clone(), directory.clone());
+    let mut cleanup = Directory::new(sandbox.clone(), "code");
     let result = bounded(&budget, async {
+        cleanup.reserve().await?;
+        let directory = &cleanup.absolute;
         let language = input["language"].as_str().unwrap();
         let (extension, binary) = match language {
             "typescript" => ("ts", "node --experimental-strip-types"),
             "shell" => ("sh", "sh"), _ => ("mjs", "node"),
         };
-        let path = format!("{directory}/program.{extension}");
-        sandbox.write(&path, input["code"].as_str().unwrap()).await?;
+        let path = format!("program.{extension}");
+        cleanup.write(&path, input["code"].as_str().unwrap()).await?;
         for file in input["files"].as_array().unwrap() {
             budget.check()?;
-            sandbox.write(&format!("{directory}/{}",file["path"].as_str().unwrap()), file["content"].as_str().unwrap()).await?;
+            cleanup.write(file["path"].as_str().unwrap(), file["content"].as_str().unwrap()).await?;
         }
         budget.check()?;
-        let execution = sandbox.run(&format!("{binary} /workspace/{path}")).await?;
+        let execution = sandbox.run(&format!("{binary} {directory}/{path}")).await?;
         if execution.stdout.len() + execution.stderr.len() > OUTPUT_LIMIT { return Err(Error("Sandbox output exceeds the inline size limit.")); }
         Ok(json!({"language":language,"exitCode":execution.exit_code,"stdout":execution.stdout,"stderr":execution.stderr}))
     }).await;
@@ -136,18 +136,19 @@ pub async fn execute_program(
     }
     let budget = Budget::new(cancellation, input["timeoutMs"].as_u64().unwrap());
     budget.check()?;
-    let directory = format!("programs/{}", Uuid::new_v4());
-    let cleanup = Directory::new(sandbox.clone(), directory.clone());
+    let mut cleanup = Directory::new(sandbox.clone(), "programs");
     let result = bounded(&budget, async {
+        cleanup.reserve().await?;
+        let directory = &cleanup.absolute;
         for (name, content) in [("runner.mjs", RUNNER.to_owned()), ("program.js", input["code"].as_str().unwrap().into()), ("manifest.json",javascript_stringify(&input["capabilityManifest"]))] {
-            sandbox.write(&format!("{directory}/{name}"), &content).await?;
+            cleanup.write(name, &content).await?;
         }
         let mut calls: Vec<Value> = vec![];
         let maximum = manifest.iter().map(|v| v["maximumCalls"].as_u64().unwrap() as usize).sum::<usize>();
         for _ in 0..=maximum {
             budget.check()?;
-            sandbox.write(&format!("{directory}/state.json"), &javascript_stringify(&json!({"calls":calls}))).await?;
-            let execution = sandbox.run(&format!("node /workspace/{directory}/runner.mjs /workspace/{directory}/program.js /workspace/{directory}/state.json /workspace/{directory}/manifest.json")).await?;
+            cleanup.write("state.json", &javascript_stringify(&json!({"calls":calls}))).await?;
+            let execution = sandbox.run(&format!("node {directory}/runner.mjs {directory}/program.js {directory}/state.json {directory}/manifest.json")).await?;
             budget.check()?;
             // Markers and stderr are untrusted sandbox output, including on exit 42.
             if execution.stdout.len() + execution.stderr.len() > OUTPUT_LIMIT { return Err(Error("Program output exceeds the inline size limit.")); }

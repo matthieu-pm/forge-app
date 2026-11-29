@@ -62,6 +62,9 @@ struct Named {
 }
 #[async_trait]
 impl Sandbox for Named {
+    fn staging(&self) -> Option<&dyn crate::sandbox::Staging> {
+        self.sandbox.staging()
+    }
     async fn write(&self, path: &str, content: &str) -> Result<()> {
         self.sandbox.write(path, content).await
     }
@@ -74,6 +77,9 @@ impl Sandbox for Named {
 }
 #[async_trait]
 impl Workspace for Named {
+    fn share_with_children(&self) {
+        self.sandbox.share_with_children();
+    }
     fn identity(&self) -> &str {
         &self.identity
     }
@@ -85,5 +91,13 @@ impl Workspace for Named {
     }
     async fn write_text(&self, path: &str, content: &str) -> Result<()> {
         self.sandbox.write_text(path, content).await
+    }
+    async fn replace_observed(
+        &self,
+        path: &str,
+        observed: Option<&str>,
+        content: &str,
+    ) -> Result<()> {
+        self.sandbox.replace_observed(path, observed, content).await
     }
 }

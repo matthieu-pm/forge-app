@@ -750,3 +750,136 @@ async fn expired_admitted_turn_is_drained_without_another_model_call() {
     assert_eq!(f.script.models.load(Ordering::SeqCst), 1);
     f.shutdown().await;
 }
+
+#[tokio::test]
+async fn child_approval_resumes_from_the_parent_journal_and_replays_each_effect_once() {
+    let fixture = Fixture::new(Mode::Delegates, false).await;
+    let runtime = NativeRuntime::new(fixture.options()).unwrap();
+    let saved = Arc::new(Saved::default());
+    let mut owner = context(saved.clone());
+    let first = drain(
+        runtime
+            .open_delivery(
+                owner.clone(),
+                OpenDelivery::Start {
+                    message: "root-only-history-marker".into(),
+                    attachments: vec![],
+                },
+            )
+            .await
+            .unwrap(),
+        &saved,
+    )
+    .await;
+    let requests = approvals(&first.events);
+    assert_eq!(requests.len(), 1);
+    assert_eq!(fixture.script.effects.load(Ordering::SeqCst), 0);
+    let parked = fixture.store.load(&channel(&owner)).await.unwrap();
+    assert_eq!(parked.pending_requests.len(), 1);
+    assert_eq!(parked.state.session_usage(), (30, 15));
+    let slots = parked.state.snapshot()["children"]["slots"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(slots.len(), 2);
+    assert!(slots[0]["state"].is_null());
+    assert!(slots[1]["state"].is_object());
+    runtime
+        .acknowledge_drained(&owner, &first.boundary)
+        .await
+        .unwrap();
+    owner.runtime_session_id = Some(saved.last());
+    let input = input(&owner, requests[0], true);
+    let queued = runtime.enqueue_input(&owner, &input).await.unwrap();
+    assert!(
+        runtime
+            .enqueue_input(&owner, &input)
+            .await
+            .unwrap()
+            .replayed
+    );
+    let plan = ready(
+        runtime
+            .prepare_handoff(&owner, &queued.conversation)
+            .await
+            .unwrap(),
+    );
+    // A new application runtime client must be able to resume through the native HTTP API.
+    let replacement = NativeRuntime::new(fixture.options()).unwrap();
+    let final_turn = drain(
+        replacement
+            .open_delivery(owner.clone(), OpenDelivery::Activate { plan: plan.clone() })
+            .await
+            .unwrap(),
+        &saved,
+    )
+    .await;
+    assert!(!terminal_id(&final_turn.events).is_empty());
+    assert_eq!(fixture.script.effects.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.script.models.load(Ordering::SeqCst), 5);
+    let resumed = fixture.store.load(&channel(&owner)).await.unwrap();
+    assert!(resumed.state.snapshot()["children"].is_null());
+    assert_eq!(resumed.state.session_usage(), (50, 25));
+    assert!(resumed.pending_requests.is_empty());
+    let mut usage_ids = std::collections::HashSet::new();
+    let mut total = [0u64; 4];
+    for event in first.events.iter().chain(&final_turn.events) {
+        if event["type"] != "run.usage" {
+            continue;
+        }
+        assert!(usage_ids.insert(event["sourceEventId"].as_str().unwrap()));
+        for (index, key) in [
+            "inputTokens",
+            "outputTokens",
+            "cachedInputTokens",
+            "cacheWriteTokens",
+        ]
+        .iter()
+        .enumerate()
+        {
+            total[index] += event["payload"][key].as_u64().unwrap();
+        }
+    }
+    assert_eq!(total, [50, 25, 10, 5]);
+    let journal = fixture.store.events(&channel(&owner), 0, 64).await.unwrap();
+    assert!(journal.len() < 64);
+    assert!(
+        !journal
+            .iter()
+            .any(|event| event.value.to_string().contains("child-only-stream-marker"))
+    );
+    let sum = |name: &str| {
+        journal
+            .iter()
+            .filter(|event| event.value["type"] == "step.completed")
+            .filter_map(|event| event.value["data"]["usage"][name].as_u64())
+            .sum::<u64>()
+    };
+    assert_eq!(
+        (
+            sum("inputTokens"),
+            sum("outputTokens"),
+            sum("cacheReadTokens"),
+            sum("cacheWriteTokens")
+        ),
+        (50, 25, 10, 5)
+    );
+    owner.runtime_session_id = Some(saved.last());
+    let replay = drain(
+        replacement
+            .open_delivery(owner.clone(), OpenDelivery::Activate { plan })
+            .await
+            .unwrap(),
+        &saved,
+    )
+    .await;
+    assert!(replay.admission.replayed);
+    assert_eq!(terminal_id(&replay.events), terminal_id(&final_turn.events));
+    assert_eq!(fixture.script.effects.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.script.models.load(Ordering::SeqCst), 5);
+    replacement
+        .acknowledge_drained(&owner, &replay.boundary)
+        .await
+        .unwrap();
+    fixture.shutdown().await;
+}

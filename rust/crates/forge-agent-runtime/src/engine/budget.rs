@@ -138,6 +138,18 @@ impl State {
     }
 }
 impl Engine {
+    pub(super) fn child_budget(&self, state: &State, count: usize) -> Result<Usage> {
+        let limits = state.budget.granted.unwrap_or(self.configured_budget());
+        let used = state.total_usage()?;
+        let fanout = u64::try_from(count)
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or(INVALID)?;
+        Ok(Usage {
+            input: limits.input.saturating_sub(used.input) / fanout,
+            output: limits.output.saturating_sub(used.output) / fanout,
+        })
+    }
     fn configured_budget(&self) -> Usage {
         Usage {
             input: self.max_input_tokens,
