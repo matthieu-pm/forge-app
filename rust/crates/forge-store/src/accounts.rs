@@ -245,6 +245,29 @@ pub async fn revoke_session(
     Ok(())
 }
 
+/// Signs out every other session of the current session's user.
+pub async fn revoke_other_sessions(
+    pool: &crate::Database,
+    current_token: &str,
+) -> Result<(), StoreError> {
+    let mut tx = pool.begin().await?;
+    let user_id: String = sqlx::query_scalar(
+        "SELECT user_id FROM session WHERE token=$1 AND expires_at>clock_timestamp() FOR UPDATE",
+    )
+    .bind(current_token)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(StoreError::Unauthenticated)?;
+    tx.prepare().await?;
+    sqlx::query("DELETE FROM session WHERE user_id=$1 AND token<>$2")
+        .bind(&user_id)
+        .bind(current_token)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(crate) async fn session_user_tx(
     connection: &mut sqlx::PgConnection,
     token: &str,

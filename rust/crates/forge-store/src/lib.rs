@@ -11,6 +11,7 @@ pub mod database;
 pub mod definitions;
 pub mod desktop_auth;
 pub mod documents;
+pub mod emojis;
 pub mod files;
 pub mod initiatives;
 pub mod issues;

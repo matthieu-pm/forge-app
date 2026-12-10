@@ -18,6 +18,15 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def run_sql(arguments, sql):
+    """Run psql with SQL read from a file; piping megabytes into stdin can deadlock."""
+    with tempfile.TemporaryFile("w+") as source:
+        source.write(sql)
+        source.flush()
+        source.seek(0)
+        return subprocess.run(arguments, stdin=source, text=True, capture_output=True)
+
+
 def main():
     for executable in ("initdb", "pg_ctl", "psql", "cargo"):
         if not shutil.which(executable):
@@ -42,13 +51,13 @@ def main():
             for entry in journal["entries"]:
                 path = ROOT / "apps/forge/drizzle" / f'{entry["tag"]}.sql'
                 statements.append("BEGIN;\n" + path.read_text() + "\nCOMMIT;\n")
-            result = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection], input="\n".join(statements), text=True, capture_output=True)
+            result = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection], "\n".join(statements))
             if result.returncode:
                 print(result.stderr, file=sys.stderr)
                 return result.returncode
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_journal"], check=True, capture_output=True)
             journal_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_journal"
-            journal_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", journal_connection], input="\n".join(statements) + "\nSELECT forge_install_recovery_triggers();\nUPDATE recovery_journal_state SET enabled=true WHERE id='singleton';\n", text=True, capture_output=True)
+            journal_setup = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", journal_connection], "\n".join(statements) + "\nSELECT forge_install_recovery_triggers();\nUPDATE recovery_journal_state SET enabled=true WHERE id='singleton';\n")
             if journal_setup.returncode:
                 print(journal_setup.stderr, file=sys.stderr)
                 return journal_setup.returncode
@@ -56,7 +65,7 @@ def main():
             # while the ordinary acceptance suite is inspecting them.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_retention"], check=True, capture_output=True)
             retention_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_retention"
-            retention_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", retention_connection], input="\n".join(statements), text=True, capture_output=True)
+            retention_setup = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", retention_connection], "\n".join(statements))
             if retention_setup.returncode:
                 print(retention_setup.stderr, file=sys.stderr)
                 return retention_setup.returncode
@@ -64,13 +73,13 @@ def main():
             # database so global expiry cannot consume another test's bytes.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_agent_retention"], check=True, capture_output=True)
             agent_retention_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_agent_retention"
-            agent_retention_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", agent_retention_connection], input="\n".join(statements), text=True, capture_output=True)
+            agent_retention_setup = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", agent_retention_connection], "\n".join(statements))
             if agent_retention_setup.returncode:
                 print(agent_retention_setup.stderr, file=sys.stderr)
                 return agent_retention_setup.returncode
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_product_retention"], check=True, capture_output=True)
             product_retention_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_product_retention"
-            product_retention_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", product_retention_connection], input="\n".join(statements), text=True, capture_output=True)
+            product_retention_setup = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", product_retention_connection], "\n".join(statements))
             if product_retention_setup.returncode:
                 print(product_retention_setup.stderr, file=sys.stderr)
                 return product_retention_setup.returncode
@@ -78,7 +87,7 @@ def main():
             # failed or stalled jobs while asserting freshness and issue counts.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_health"], check=True, capture_output=True)
             health_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_health"
-            health_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", health_connection], input="\n".join(statements), text=True, capture_output=True)
+            health_setup = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", health_connection], "\n".join(statements))
             if health_setup.returncode:
                 print(health_setup.stderr, file=sys.stderr)
                 return health_setup.returncode
@@ -86,7 +95,7 @@ def main():
             # their acceptance from fixtures deliberately holding queued runs.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_loops"], check=True, capture_output=True)
             loops_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_loops"
-            loops_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", loops_connection], input="\n".join(statements), text=True, capture_output=True)
+            loops_setup = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", loops_connection], "\n".join(statements))
             if loops_setup.returncode:
                 print(loops_setup.stderr, file=sys.stderr)
                 return loops_setup.returncode
@@ -94,7 +103,7 @@ def main():
             # Global call synchronization and summaries own an isolated queue.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_calls"], check=True, capture_output=True)
             calls_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_calls"
-            calls_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", calls_connection], input="\n".join(statements), text=True, capture_output=True)
+            calls_setup = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", calls_connection], "\n".join(statements))
             if calls_setup.returncode:
                 print(calls_setup.stderr, file=sys.stderr)
                 return calls_setup.returncode
