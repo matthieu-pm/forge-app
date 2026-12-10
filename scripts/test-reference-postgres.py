@@ -17,6 +17,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = (
@@ -95,12 +96,33 @@ def hold_reference_lock():
     return handle
 
 
+def wait_for_free_ports():
+    """Runs from checkouts without the lock can still hold the fixed ports.
+    Wait for them to leave; never connect to their listeners."""
+    announced = False
+    while True:
+        busy = []
+        for _, port, *_ in FIXTURES:
+            with socket.socket() as probe:
+                try:
+                    probe.bind(("127.0.0.1", port))
+                except OSError:
+                    busy.append(port)
+        if not busy:
+            return
+        if not announced:
+            print(f"Waiting for reference Postgres ports {busy} held by another run.", flush=True)
+            announced = True
+        time.sleep(5)
+
+
 def main():
     for executable in ("initdb", "pg_ctl", "psql", "bun", "node"):
         if not shutil.which(executable):
             print(f"Required local test tool is unavailable: {executable}", file=sys.stderr)
             return 1
     lock = hold_reference_lock()  # noqa: F841 - held until the process exits
+    wait_for_free_ports()
     real_bun = shutil.which("bun")
     # The reference suite deliberately supports external fixture opt-ins. Do
     # not accidentally enable those through a developer's shell environment.
