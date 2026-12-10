@@ -1,0 +1,65 @@
+@import "../../forge/src/styles.css";
+
+/* Tailwind only scans this app by default. List the app components the site renders,
+   so the stylesheet doesn't carry classes for every screen in the product. */
+@source "../../forge/src/components/ui";
+@source "../../forge/src/components/issues/issue-controls.tsx";
+@source "../../forge/src/components/agent/agent-approval-card.tsx";
+@source "../../forge/src/components/agent/agent-artifact-card.tsx";
+@source "../../forge/src/components/forge-logo.tsx";
+@source "../../forge/src/components/issue-status-icon.tsx";
+@source "./";
+
+html.dark {
+  --background: #08090a;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.site-grid-fade {
+  mask-image: linear-gradient(to bottom, black 55%, transparent);
+}
+
+.app-frame {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.07),
+    0 40px 120px -30px rgb(0 0 0 / 0.9),
+    0 0 80px -20px rgb(94 106 210 / 0.18);
+}
+
+.hero-tilt {
+  transform: perspective(2400px) rotateX(8deg) scale(0.99);
+  transform-origin: top center;
+  transition: transform 900ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.hero-tilt[data-settled="true"] {
+  transform: perspective(2400px) rotateX(0deg) scale(1);
+}
+
+.reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 700ms ease,
+    transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.reveal[data-visible="true"] {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-tilt,
+  .reveal {
+    transition: none;
+    transform: none;
+    opacity: 1;
+  }
+}
