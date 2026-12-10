@@ -20,6 +20,7 @@ pub mod loops;
 pub mod members;
 pub mod oauth;
 pub mod operational_health;
+pub mod operations;
 pub mod planning;
 pub mod profiles;
 pub mod projects;

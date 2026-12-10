@@ -22,6 +22,7 @@ pub mod model_proxy;
 pub mod native_runtime;
 mod oauth;
 pub mod oauth_provider;
+pub mod operations;
 pub mod operator;
 mod planning;
 mod preferences;
@@ -436,6 +437,29 @@ pub fn router_with_state(state: state::AppState) -> Router {
         .route(
             "/api/internal/issue-retention",
             axum::routing::any(retention::route),
+        )
+        .route(
+            "/api/internal/operations-monitor",
+            get(operations::operations_monitor),
+        )
+        .route(
+            "/api/internal/operations-check",
+            post(operations::operations_check),
+        )
+        .route(
+            "/api/internal/observability-check",
+            post(operations::observability_check),
+        )
+        .route("/api/internal/storage", post(operations::storage))
+        .route("/api/internal/environment", get(operations::environment))
+        .route(
+            "/api/internal/recovery-key-export",
+            post(operations::recovery_key_export),
+        )
+        .route(
+            "/api/internal/database-release-rehearsal",
+            get(operations::database_release_rehearsal)
+                .post(operations::database_release_rehearsal),
         )
         .merge(auth_routes)
         .merge(api_routes)
