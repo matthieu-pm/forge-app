@@ -3225,3 +3225,91 @@ Sandbox code and program inputs use temporary directories reserved by the
 runtime. Cleanup targets the provider session that accepted the files. When a
 replacement session restores a snapshot, it checks and removes abandoned
 runtime directories before making the workspace available.
+
+A review of the commit against the installed EVE runtime found no gaps. Only the
+root agent receives `agent`, and only a child with a nonempty output schema
+receives `final_output`. Each sibling receives an equal share of the remaining
+session tokens, rounded down. A child that finishes without a valid structured
+result returns the owning runtime's schema failure message. The new tests
+cover concurrent siblings, call-order results, child questions and
+approvals, budget extension and refusal, acknowledgement loss, usage deltas,
+shared sandbox commands and abandoned staging cleanup. The 39 source
+comparisons for the tool input and structured output pass.
+
+The first two gate attempts did not reach the test suites. The shell had no
+locale, so Postgres 17 refused to start, and the Rust runner then deadlocked
+on a psql pipe under the system Python 3.9. Later attempts set `LC_ALL` and used
+Python 3.12. Neither change touches the repository. The local logs are
+`.forge/rust-rewrite/milestone-3b13b-locale.log` and
+`.forge/rust-rewrite/milestone-3b13b-pipe.log`.
+
+The third attempt passed all source fixtures, formatting, Clippy, 822 Rust
+tests and all three TypeScript checks. Its reference stage could not start
+because another session was holding the fixed fixture ports. The local log is
+`.forge/rust-rewrite/milestone-3b13b.log` (exit 1). A standalone reference rerun
+passed 2,996 tests and skipped 607. Thirteen tests in four unchanged React UI
+files hit their 5-second Vitest timeout while the 10-core machine had a load
+average above 45 from other sessions' builds. Every failure was a timeout, and
+the deadlines are unchanged. The local log is
+`.forge/rust-rewrite/milestone-3b13b-reference-load.log` (exit 1).
+
+### Milestone 3b
+
+The 3b scope is complete against the baseline reference. This closing review
+compared every 3b sub-milestone (3b1 to 3b13b) with the reference server and
+with `rust/reference-inventory.json`. No in-scope behavior was left unported,
+so this closing step changes no code. Its gate is the 3b13b gate above, run on
+the same commit.
+
+- Routes: every reference API route in the 3b scope has a Rust handler. These
+  are `/api/agent/$`, `/api/billing/polar/webhook`, `/api/calls/oauth/callback`,
+  `/api/loops/webhooks/$loopId`, `/api/internal/issue-retention`,
+  `/api/internal/loops` and `/api/internal/sla-jobs`. Each agent resource in the
+  reference handler has a Rust branch with the same method: threads, thread
+  events and preferences, runs, run events and cancellation, approvals, local
+  runs, local ingest, local tool calls, artifacts, models, connections and
+  diagnostics. The attachment upload route returns the same 410
+  `DIRECT_UPLOAD_REQUIRED` response.
+- Jobs and retention: the native operators cover durable jobs and workflow
+  retention (`forge-jobs`), agent retention and product retention with expired
+  desktop drafts (`forge-retention`), issue retention, SLA breach jobs, invitation delivery
+  (`forge-invitations`), workflow health (`forge-health`), call sync
+  (`forge-calls`) and loop dispatch (`forge-loops`). Each writes the same
+  `operational_job_health` heartbeats as the reference scripts:
+  `agent.retention`, `product.retention`, `issues.retention`,
+  `workflow.health` and `calls.sync`. The Cloudflare loop trigger keeps calling
+  the same HTTP contracts, so it needs no port.
+- Outbox: at the baseline the reference only writes `command_outbox_events`
+  inside command transactions, and issue history reads them back. The Rust
+  command paths write the same rows atomically. Outbox delivery is post-baseline
+  work (FOR-33) that another session owns.
+- Agent execution: the reference agent application area (43 modules) and the
+  EVE runtime behavior used by Forge map to 3b5a to 3b5ag and 3b13a1 to 3b13b.
+  Feature flags, model routing, model connections, the run-scoped proxy,
+  approvals, attachments, artifacts, local runs, hosted and managed native runs,
+  questions, queued input and child agents are all covered.
+- Billing and calls: 3b11a to 3b11c and 3b12a to 3b12g cover the reference
+  billing (42 modules) and calls areas, including the Polar webhook and meeting
+  provider OAuth.
+
+Remaining work outside 3b:
+
+- Operations and observability have no milestone. Unported reference pieces:
+  the FOR-24 operations monitor and its alert delivery receipts
+  (`/api/internal/operations-monitor`), the operations acceptance check
+  (`/api/internal/operations-check`), `/api/internal/observability-check`,
+  `/api/internal/storage`, `/api/internal/environment`,
+  `/api/internal/recovery-key-export` and
+  `/api/internal/database-release-rehearsal`. Also unported: the runtime's
+  health, environment, operations-inbox and observability channels, the
+  `packages/telemetry` event transport, and the offline `objectives:check` and
+  `agent:policy:check` evidence tools. The heartbeat writers this monitor reads
+  already exist in Rust. This is reported to the orchestrator as its own
+  session.
+- Desktop release routes (`/api/internal/desktop/releases*`,
+  `/api/desktop/updates/darwin/$arch`) belong to 4e.
+- Server functions behind the retained React UI belong to 4a.
+- Migrating existing EVE conversations into the native journal belongs to the
+  cutover work in milestone 5. The reference never deletes EVE agent sessions,
+  so the native journal keeps the same no-deletion behavior. Sandbox snapshots
+  expire through the provider's snapshot retention settings.
