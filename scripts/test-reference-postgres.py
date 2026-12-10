@@ -7,6 +7,7 @@ The original test assertions and their target guards are unchanged.
 """
 
 from contextlib import ExitStack, contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -74,11 +75,32 @@ def fixture(temporary, environment, port, name, user, migrate):
             run(["pg_ctl", "-D", str(data), "-m", "fast", "-w", "stop"], environment)
 
 
+def hold_reference_lock():
+    """Queue behind any other run on this machine; the fixed ports and their
+    guards in the reference suites stay unchanged. The kernel releases the
+    lock when this process exits for any reason, including Ctrl-C."""
+    handle = (Path(tempfile.gettempdir()) / "forge-reference-postgres.lock").open("a+")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.seek(0)
+        holder = handle.read().strip() or "unknown"
+        print(f"Waiting for reference Postgres lock held by pid {holder}.", flush=True)
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        print("Acquired reference Postgres lock.", flush=True)
+    handle.seek(0)
+    handle.truncate()
+    handle.write(str(os.getpid()))
+    handle.flush()
+    return handle
+
+
 def main():
     for executable in ("initdb", "pg_ctl", "psql", "bun", "node"):
         if not shutil.which(executable):
             print(f"Required local test tool is unavailable: {executable}", file=sys.stderr)
             return 1
+    lock = hold_reference_lock()  # noqa: F841 - held until the process exits
     real_bun = shutil.which("bun")
     # The reference suite deliberately supports external fixture opt-ins. Do
     # not accidentally enable those through a developer's shell environment.
