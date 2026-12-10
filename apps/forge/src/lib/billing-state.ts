@@ -1,6 +1,12 @@
 import { createServerFn } from "@tanstack/react-start"
+import {
+  serverCall,
+  rustRequest,
+  type CallResult,
+  type Wire,
+} from "@/lib/server-transport/transport"
 
-export const loadWorkspaceBilling = createServerFn({ method: "GET" }).handler(
+const loadWorkspaceBillingOnStart = createServerFn({ method: "GET" }).handler(
   async () => {
     const [{ getRequest }, { getWorkspaceBillingForRequest }] =
       await Promise.all([
@@ -10,3 +16,16 @@ export const loadWorkspaceBilling = createServerFn({ method: "GET" }).handler(
     return getWorkspaceBillingForRequest(getRequest())
   }
 )
+export const loadWorkspaceBilling = serverCall(
+  loadWorkspaceBillingOnStart,
+  loadWorkspaceBillingOnRust
+)
+
+async function loadWorkspaceBillingOnRust(): Promise<
+  CallResult<typeof loadWorkspaceBillingOnStart>
+> {
+  return rustRequest<Wire<CallResult<typeof loadWorkspaceBillingOnStart>>>(
+    "GET",
+    "/api/workspace/billing"
+  )
+}

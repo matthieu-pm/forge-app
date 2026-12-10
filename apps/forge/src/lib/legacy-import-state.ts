@@ -1,8 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
 import type { PreviewContext } from "./legacy-import-preview"
+import {
+  serverCall,
+  rustRequest,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
 /** No legacy source bytes are accepted by this read-only endpoint. */
-export const loadLegacyPreviewContext = createServerFn({
+const loadLegacyPreviewContextOnStart = createServerFn({
   method: "GET",
 }).handler(async (): Promise<PreviewContext> => {
   const [
@@ -50,3 +55,13 @@ export const loadLegacyPreviewContext = createServerFn({
     ),
   }
 })
+export const loadLegacyPreviewContext = serverCall(
+  loadLegacyPreviewContextOnStart,
+  loadLegacyPreviewContextOnRust
+)
+
+async function loadLegacyPreviewContextOnRust(): Promise<
+  CallResult<typeof loadLegacyPreviewContextOnStart>
+> {
+  return rustRequest("GET", "/api/workspace/imports/preview-context")
+}

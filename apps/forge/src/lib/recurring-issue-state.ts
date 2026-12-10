@@ -2,6 +2,12 @@ import { createServerFn, createServerOnlyFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { deleteTemplateSchema, templateQuerySchema } from "./template-contract"
 import { saveRecurringIssueSchema } from "./recurring-issue-contract"
+import {
+  serverCall,
+  rustCommand,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
 const dependencies = createServerOnlyFn(async () => {
   const [{ getRequest }, { requireSessionActor }, application] =
@@ -16,19 +22,27 @@ const dependencies = createServerOnlyFn(async () => {
   requireFeatureWrite(actor, "recurringIssues")
   return { actor, application }
 })
-export const loadRecurringIssues = createServerFn({ method: "GET" })
+const loadRecurringIssuesOnStart = createServerFn({ method: "GET" })
   .validator(templateQuerySchema)
   .handler(async ({ data }) => {
     const { actor, application } = await dependencies()
     return application.loadRecurringIssues(actor, data.slug)
   })
-export const saveRecurringIssue = createServerFn({ method: "POST" })
+export const loadRecurringIssues = serverCall(
+  loadRecurringIssuesOnStart,
+  loadRecurringIssuesOnRust
+)
+const saveRecurringIssueOnStart = createServerFn({ method: "POST" })
   .validator(saveRecurringIssueSchema)
   .handler(async ({ data }) => {
     const { actor, application } = await dependencies()
     return application.saveRecurringIssue(actor, data)
   })
-export const deleteRecurringIssue = createServerFn({ method: "POST" })
+export const saveRecurringIssue = serverCall(
+  saveRecurringIssueOnStart,
+  saveRecurringIssueOnRust
+)
+const deleteRecurringIssueOnStart = createServerFn({ method: "POST" })
   .validator(
     deleteTemplateSchema.extend({
       slug: z.string().min(1),
@@ -39,3 +53,31 @@ export const deleteRecurringIssue = createServerFn({ method: "POST" })
     const { actor, application } = await dependencies()
     return application.deleteRecurringIssue(actor, data)
   })
+export const deleteRecurringIssue = serverCall(
+  deleteRecurringIssueOnStart,
+  deleteRecurringIssueOnRust
+)
+
+async function loadRecurringIssuesOnRust({
+  data,
+}: {
+  data: CallData<typeof loadRecurringIssuesOnStart>
+}): Promise<CallResult<typeof loadRecurringIssuesOnStart>> {
+  return rustCommand("/api/workspace/recurring-issues/read", data)
+}
+
+async function saveRecurringIssueOnRust({
+  data,
+}: {
+  data: CallData<typeof saveRecurringIssueOnStart>
+}): Promise<CallResult<typeof saveRecurringIssueOnStart>> {
+  return rustCommand("/api/workspace/recurring-issues/save", data)
+}
+
+async function deleteRecurringIssueOnRust({
+  data,
+}: {
+  data: CallData<typeof deleteRecurringIssueOnStart>
+}): Promise<CallResult<typeof deleteRecurringIssueOnStart>> {
+  return rustCommand("/api/workspace/recurring-issues/delete", data)
+}

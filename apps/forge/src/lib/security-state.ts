@@ -1,8 +1,14 @@
 import { createServerFn } from "@tanstack/react-start"
 
 import { workspaceSecurityCommandSchema } from "@/application/workspace-security/security-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadWorkspaceSecurity = createServerFn({ method: "GET" }).handler(
+const loadWorkspaceSecurityOnStart = createServerFn({ method: "GET" }).handler(
   async () => {
     const [{ getRequest }, { getWorkspaceSecurityForRequest }] =
       await Promise.all([
@@ -13,8 +19,12 @@ export const loadWorkspaceSecurity = createServerFn({ method: "GET" }).handler(
     return getWorkspaceSecurityForRequest(getRequest())
   }
 )
+export const loadWorkspaceSecurity = serverCall(
+  loadWorkspaceSecurityOnStart,
+  loadWorkspaceSecurityOnRust
+)
 
-export const mutateWorkspaceSecurity = createServerFn({ method: "POST" })
+const mutateWorkspaceSecurityOnStart = createServerFn({ method: "POST" })
   .validator(workspaceSecurityCommandSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { executeWorkspaceSecurityForRequest }] =
@@ -25,3 +35,21 @@ export const mutateWorkspaceSecurity = createServerFn({ method: "POST" })
 
     return executeWorkspaceSecurityForRequest(getRequest(), data)
   })
+export const mutateWorkspaceSecurity = serverCall(
+  mutateWorkspaceSecurityOnStart,
+  mutateWorkspaceSecurityOnRust
+)
+
+async function loadWorkspaceSecurityOnRust(): Promise<
+  CallResult<typeof loadWorkspaceSecurityOnStart>
+> {
+  return rustRequest("GET", "/api/workspace/security")
+}
+
+async function mutateWorkspaceSecurityOnRust({
+  data,
+}: {
+  data: CallData<typeof mutateWorkspaceSecurityOnStart>
+}): Promise<CallResult<typeof mutateWorkspaceSecurityOnStart>> {
+  return rustRequest("POST", "/api/workspace/security", { body: data })
+}

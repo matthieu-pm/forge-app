@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
 import { browserIssueFileSchema } from "./issue-file-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const persistIssueFiles = createServerFn({ method: "POST" })
+const persistIssueFilesOnStart = createServerFn({ method: "POST" })
   .validator(browserIssueFileSchema)
   .handler(async ({ data }) => {
     const [
@@ -39,3 +45,17 @@ export const persistIssueFiles = createServerFn({ method: "POST" })
       throw error
     }
   })
+export const persistIssueFiles = serverCall(
+  persistIssueFilesOnStart,
+  persistIssueFilesOnRust
+)
+
+async function persistIssueFilesOnRust({
+  data,
+}: {
+  data: CallData<typeof persistIssueFilesOnStart>
+}): Promise<CallResult<typeof persistIssueFilesOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/issues/files", { body: data })
+  )
+}
