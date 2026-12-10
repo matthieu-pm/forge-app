@@ -16,6 +16,9 @@ use forge_store::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+/// `(id, status, assignee, properties, parent)` of a generated issue.
+type GeneratedIssue = (Uuid, String, Option<String>, Value, Option<Uuid>);
+
 struct Recurring {
     f: Fixture,
     team: Team,
@@ -277,7 +280,7 @@ async fn recurring_nested_issues_keep_independent_fields_through_canonical_comma
     properties["assignee"] = json!(admin.user_id);
     payload["subIssues"] = json!([{"id":"child","title":"Follow up","content":{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Nested detail"}]}]},"properties":properties}]);
     let id = r.create(payload).await;
-    let generated: Vec<(Uuid, String, Option<String>, Value, Option<Uuid>)> = sqlx::query_as("SELECT i.id,i.status_id,i.assignee_id,i.properties,i.parent_id FROM issues i WHERE i.workspace_id=$1 AND (i.id IN (SELECT issue_id FROM recurring_issue_occurrences WHERE schedule_id=$2) OR i.parent_id IN (SELECT issue_id FROM recurring_issue_occurrences WHERE schedule_id=$2)) ORDER BY i.number")
+    let generated: Vec<GeneratedIssue> = sqlx::query_as("SELECT i.id,i.status_id,i.assignee_id,i.properties,i.parent_id FROM issues i WHERE i.workspace_id=$1 AND (i.id IN (SELECT issue_id FROM recurring_issue_occurrences WHERE schedule_id=$2) OR i.parent_id IN (SELECT issue_id FROM recurring_issue_occurrences WHERE schedule_id=$2)) ORDER BY i.number")
         .bind(&r.f.actor.workspace_id)
         .bind(id)
         .fetch_all(&r.f.pool)

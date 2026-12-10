@@ -60,11 +60,10 @@ impl Consumer for Fake {
             window_ms: 86_400_000,
         }
     }
-    fn parse(&self, payload: &Value) -> Result<Value, ()> {
+    fn parse(&self, payload: &Value) -> Option<Value> {
         payload["value"]
             .as_f64()
             .map(|value| json!({ "value": value }))
-            .ok_or(())
     }
     async fn reconcile(&self, identity: &Identity) -> Result<Reconciliation, RunError> {
         self.provider.lookups.fetch_add(1, Ordering::SeqCst);

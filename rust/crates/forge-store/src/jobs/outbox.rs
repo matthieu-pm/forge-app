@@ -90,7 +90,7 @@ pub trait Consumer: Send + Sync {
     fn event_version(&self) -> i64;
     fn starts_at(&self) -> DateTime<Utc>;
     fn policy(&self) -> Policy;
-    fn parse(&self, payload: &Value) -> std::result::Result<Value, ()>;
+    fn parse(&self, payload: &Value) -> Option<Value>;
     /// Authoritative lookup of the exact effect, including delayed requests.
     async fn reconcile(&self, identity: &Identity)
     -> std::result::Result<Reconciliation, RunError>;
@@ -309,7 +309,7 @@ impl Handler for Delivery {
                                 Some(row) => {
                                     let payload = consumer
                                         .parse(&row.payload)
-                                        .map_err(|_| Error::permanent(Code::InvalidInput))?;
+                                        .ok_or_else(|| Error::permanent(Code::InvalidInput))?;
                                     dispatchable().await?;
                                     let event = Event {
                                         id: row.id,

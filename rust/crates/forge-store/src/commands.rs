@@ -230,7 +230,7 @@ async fn execute_with<H: CommandHandler, T: Prepare>(
     let hash = command_input_hash(command.input);
     let principal = actor.command_principal();
     handler.before_actor(tx, actor).await?;
-    let current = current_actor(&mut **tx, actor).await?;
+    let current = current_actor(tx, actor).await?;
     sqlx::query("SELECT set_config('forge.loop_run_id',$1,true)")
         .bind(
             current
@@ -240,7 +240,7 @@ async fn execute_with<H: CommandHandler, T: Prepare>(
         )
         .execute(&mut **tx)
         .await?;
-    handler.authorize(&mut **tx, &current, None).await?;
+    handler.authorize(tx, &current, None).await?;
     let (sla_enabled, sla_identity) = pool.sla_gate(&current.workspace_id);
     sqlx::query("SELECT set_config('forge.sla.workspace',$1,true),set_config('forge.sla.enabled',$2,true),set_config('forge.sla.identity',$3,true)")
         .bind(&current.workspace_id).bind(if sla_enabled { "on" } else { "off" }).bind(sla_identity).execute(&mut **tx).await?;
@@ -262,7 +262,7 @@ async fn execute_with<H: CommandHandler, T: Prepare>(
             .ok_or(StoreError::CommandResultUnavailable)?;
         let value: H::Output =
             serde_json::from_str(&body).map_err(|_| StoreError::CommandResultUnavailable)?;
-        handler.authorize(&mut **tx, &current, Some(&value)).await?;
+        handler.authorize(tx, &current, Some(&value)).await?;
         return Ok(Executed {
             replayed: true,
             value,
@@ -274,22 +274,20 @@ async fn execute_with<H: CommandHandler, T: Prepare>(
             .bind(command_id)
             .execute(&mut **tx)
             .await?;
-        handler.authorize(&mut **tx, &current, Some(&value)).await?;
+        handler.authorize(tx, &current, Some(&value)).await?;
         return Ok(Executed {
             replayed: true,
             value,
         });
     }
     tx.prepare().await?;
-    let result = handler.run(&mut **tx, &current).await?;
+    let result = handler.run(tx, &current).await?;
     if result.resource_id.is_empty() || result.resource_type.is_empty() {
         return Err(StoreError::InvalidInput);
     }
     let response_body =
         command_input(&serde_json::to_value(&result.value).map_err(|_| StoreError::InvalidInput)?);
-    handler
-        .authorize(&mut **tx, &current, Some(&result.value))
-        .await?;
+    handler.authorize(tx, &current, Some(&result.value)).await?;
     sqlx::query("INSERT INTO command_audit_events(workspace_id,command_id,actor_user_id,operation,resource_type,resource_id) VALUES($1,$2,$3,$4,$5,$6)")
         .bind(&actor.workspace_id).bind(command_id).bind(&actor.user_id).bind(command.operation).bind(&result.resource_type).bind(&result.resource_id).execute(&mut **tx).await?;
     let actor_name: Option<(String,)> = sqlx::query_as("SELECT name FROM \"user\" WHERE id=$1")

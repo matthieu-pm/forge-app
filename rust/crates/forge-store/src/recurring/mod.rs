@@ -140,7 +140,7 @@ async fn scope(
     {
         return Err(StoreError::Forbidden);
     }
-    Ok(sqlx::query_as(&format!(
+    sqlx::query_as(&format!(
         "SELECT t.id,t.timezone FROM teams t WHERE t.slug=$4 AND t.workspace_id=$1 AND {} FOR SHARE OF t",
         policy::readable_team(actor, "t.id")
     ))
@@ -150,7 +150,7 @@ async fn scope(
     .bind(slug)
     .fetch_optional(&mut *c)
     .await?
-    .ok_or(StoreError::Forbidden)?)
+    .ok_or(StoreError::Forbidden)
 }
 async fn lock_workspace(c: &mut PgConnection, workspace: &str) -> Result<(), StoreError> {
     sqlx::query("SELECT id FROM organization WHERE id=$1 FOR NO KEY UPDATE")

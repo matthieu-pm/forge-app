@@ -45,30 +45,26 @@ fn permanent(code: Code) -> RunError {
 }
 
 /// Strip unknown keys and validate the event payload like the source schema.
-pub(crate) fn parse_payload(payload: &Value) -> Result<Value, ()> {
-    let object = payload.as_object().ok_or(())?;
+pub(crate) fn parse_payload(payload: &Value) -> Option<Value> {
+    let object = payload.as_object()?;
     let mut result = serde_json::Map::new();
-    let issue = object.get("issueId").and_then(Value::as_str).ok_or(())?;
+    let issue = object.get("issueId").and_then(Value::as_str)?;
     if !forge_core::text::is_uuid(issue) {
-        return Err(());
+        return None;
     }
     result.insert("issueId".into(), json!(issue));
     if let Some(comment) = object.get("commentId") {
-        let comment = comment
-            .as_str()
-            .filter(|c| forge_core::text::is_uuid(c))
-            .ok_or(())?;
+        let comment = comment.as_str().filter(|c| forge_core::text::is_uuid(c))?;
         result.insert("commentId".into(), json!(comment));
     }
     if let Some(recipient) = object.get("recipientId") {
-        let recipient = recipient.as_str().filter(|r| !r.is_empty()).ok_or(())?;
+        let recipient = recipient.as_str().filter(|r| !r.is_empty())?;
         result.insert("recipientId".into(), json!(recipient));
     }
     let history =
-        forge_core::issues::history_details(object.get("history").cloned().ok_or(())?, true)
-            .map_err(|_| ())?;
+        forge_core::issues::history_details(object.get("history").cloned()?, true).ok()?;
     result.insert("history".into(), history);
-    Ok(Value::Object(result))
+    Some(Value::Object(result))
 }
 
 /// Serializes against pre-activation appends, then records the activation clock.
@@ -232,7 +228,7 @@ fn call_deadline(deadline: Option<DateTime<Utc>>, limit: Instant) -> Instant {
     }
     result
 }
-fn utf16_order(a: &String, b: &String) -> std::cmp::Ordering {
+fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
     a.encode_utf16().cmp(b.encode_utf16())
 }
 
@@ -273,8 +269,8 @@ async fn deliver_in(db: &Database, event_id: Uuid, expires: Instant) -> Result<b
     if !TOPICS.contains(&topic.as_str()) {
         return Err(permanent(Code::InvalidInput));
     }
-    let payload =
-        parse_payload(&source.try_get::<Value, _>("payload").map_err(failed)?).map_err(failed)?;
+    let payload = parse_payload(&source.try_get::<Value, _>("payload").map_err(failed)?)
+        .ok_or_else(|| failed(()))?;
     if payload["history"]["actor"]["userId"] != actor_id.as_str() {
         return Err(permanent(Code::InvalidInput));
     }
@@ -371,7 +367,7 @@ async fn deliver_in(db: &Database, event_id: Uuid, expires: Instant) -> Result<b
                 recipients.push(r.clone());
             }
         }
-        recipients.sort_by(utf16_order);
+        recipients.sort_by(|a, b| utf16_order(a, b));
         budget(&mut tx, expires).await?;
         sqlx::query(
             "INSERT INTO inbox_deliveries(event_id,complete,recipient_ids) VALUES($1,false,$2)",
@@ -480,7 +476,7 @@ impl Consumer for InboxConsumer {
             window_ms: 365 * 24 * 60 * 60 * 1000,
         }
     }
-    fn parse(&self, payload: &Value) -> Result<Value, ()> {
+    fn parse(&self, payload: &Value) -> Option<Value> {
         parse_payload(payload)
     }
     async fn reconcile(&self, identity: &Identity) -> Result<Reconciliation, RunError> {
