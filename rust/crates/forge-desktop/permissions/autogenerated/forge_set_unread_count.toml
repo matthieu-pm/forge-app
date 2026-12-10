@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forge-set-unread-count"
+description = "Enables the forge_set_unread_count command without any pre-configured scope."
+commands.allow = ["forge_set_unread_count"]
+
+[[permission]]
+identifier = "deny-forge-set-unread-count"
+description = "Denies the forge_set_unread_count command without any pre-configured scope."
+commands.deny = ["forge_set_unread_count"]

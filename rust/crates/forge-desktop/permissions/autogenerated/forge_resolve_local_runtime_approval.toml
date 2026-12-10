@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forge-resolve-local-runtime-approval"
+description = "Enables the forge_resolve_local_runtime_approval command without any pre-configured scope."
+commands.allow = ["forge_resolve_local_runtime_approval"]
+
+[[permission]]
+identifier = "deny-forge-resolve-local-runtime-approval"
+description = "Denies the forge_resolve_local_runtime_approval command without any pre-configured scope."
+commands.deny = ["forge_resolve_local_runtime_approval"]
