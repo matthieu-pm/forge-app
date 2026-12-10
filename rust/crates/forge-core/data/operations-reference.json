@@ -32491,6 +32491,18 @@
       "workflow.health"
      ]
     }
+   },
+   {
+    "env": {
+     "FORGE_MONITORED_JOBS": "inbox.delivery,agent.retention"
+    },
+    "output": {
+     "ok": true,
+     "value": [
+      "inbox.delivery",
+      "agent.retention"
+     ]
+    }
    }
   ],
   "environments": [
@@ -32845,6 +32857,147 @@
       "requirement": "must contain at least 32 characters and must not be a deployment placeholder"
      }
     ]
+   }
+  },
+  {
+   "env": {
+    "FORGE_ENVIRONMENT": "production",
+    "BLOB_STORE_ID": "store_fixture",
+    "BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_fixture_private",
+    "DATABASE_URL": "postgresql://operator:private-db-password@db.example.test/forge",
+    "BETTER_AUTH_URL": "https://app.example.test",
+    "BETTER_AUTH_SECRET": "valid-test-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "RESEND_API_KEY": "private-mail-key",
+    "RESEND_FROM_EMAIL": "Forge <mail@example.test>",
+    "FORGE_FEATURE_AGENT_UI": "false",
+    "FORGE_CALLS_ENABLED": "false",
+    "FORGE_DESKTOP_RELEASE_ENABLED": "false",
+    "FORGE_INBOX_DELIVERY_ENABLED": "true"
+   },
+   "service": "app",
+   "options": {},
+   "output": {
+    "service": "app",
+    "environment": "production",
+    "ready": false,
+    "issues": [
+     {
+      "variable": "FORGE_INBOX_DELIVERY_SECRET",
+      "requirement": "must contain at least 32 characters and must not be a deployment placeholder"
+     }
+    ]
+   }
+  },
+  {
+   "env": {
+    "FORGE_ENVIRONMENT": "production",
+    "BLOB_STORE_ID": "store_fixture",
+    "BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_fixture_private",
+    "DATABASE_URL": "postgresql://operator:private-db-password@db.example.test/forge",
+    "BETTER_AUTH_URL": "https://app.example.test",
+    "BETTER_AUTH_SECRET": "valid-test-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "RESEND_API_KEY": "private-mail-key",
+    "RESEND_FROM_EMAIL": "Forge <mail@example.test>",
+    "FORGE_FEATURE_AGENT_UI": "false",
+    "FORGE_CALLS_ENABLED": "false",
+    "FORGE_DESKTOP_RELEASE_ENABLED": "false",
+    "FORGE_INBOX_DELIVERY_ENABLED": "true",
+    "FORGE_INBOX_DELIVERY_SECRET": "valid-test-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "service": "app",
+   "options": {},
+   "output": {
+    "service": "app",
+    "environment": "production",
+    "ready": true,
+    "issues": []
+   }
+  },
+  {
+   "env": {
+    "FORGE_ENVIRONMENT": "production",
+    "BLOB_STORE_ID": "store_fixture",
+    "BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_fixture_private",
+    "DATABASE_URL": "postgresql://operator:private-db-password@db.example.test/forge",
+    "BETTER_AUTH_URL": "https://app.example.test",
+    "BETTER_AUTH_SECRET": "valid-test-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "RESEND_API_KEY": "private-mail-key",
+    "RESEND_FROM_EMAIL": "Forge <mail@example.test>",
+    "FORGE_FEATURE_AGENT_UI": "false",
+    "FORGE_CALLS_ENABLED": "false",
+    "FORGE_DESKTOP_RELEASE_ENABLED": "false",
+    "FORGE_CYCLE_ROLLOVER_JOBS_ENABLED": "true"
+   },
+   "service": "app",
+   "options": {},
+   "output": {
+    "service": "app",
+    "environment": "production",
+    "ready": false,
+    "issues": [
+     {
+      "variable": "CRON_SECRET",
+      "requirement": "must contain at least 32 characters and must not be a deployment placeholder"
+     }
+    ]
+   }
+  },
+  {
+   "env": {
+    "FORGE_ENVIRONMENT": "production",
+    "BLOB_STORE_ID": "store_fixture",
+    "BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_fixture_private",
+    "DATABASE_URL": "postgresql://operator:private-db-password@db.example.test/forge",
+    "BETTER_AUTH_URL": "https://app.example.test",
+    "BETTER_AUTH_SECRET": "valid-test-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "RESEND_API_KEY": "private-mail-key",
+    "RESEND_FROM_EMAIL": "Forge <mail@example.test>",
+    "FORGE_FEATURE_AGENT_UI": "false",
+    "FORGE_CALLS_ENABLED": "false",
+    "FORGE_DESKTOP_RELEASE_ENABLED": "false",
+    "FORGE_CYCLE_ROLLOVER_JOBS_ENABLED": "true",
+    "FORGE_SLA_JOBS_ENABLED": "true"
+   },
+   "service": "app",
+   "options": {},
+   "output": {
+    "service": "app",
+    "environment": "production",
+    "ready": false,
+    "issues": [
+     {
+      "variable": "CRON_SECRET",
+      "requirement": "must contain at least 32 characters and must not be a deployment placeholder"
+     }
+    ]
+   }
+  },
+  {
+   "env": {
+    "FORGE_ENVIRONMENT": "production",
+    "BLOB_STORE_ID": "store_fixture",
+    "BLOB_READ_WRITE_TOKEN": "vercel_blob_rw_fixture_private",
+    "DATABASE_URL": "postgresql://operator:private-db-password@db.example.test/forge",
+    "BETTER_AUTH_URL": "https://app.example.test",
+    "BETTER_AUTH_SECRET": "valid-test-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "RESEND_API_KEY": "private-mail-key",
+    "RESEND_FROM_EMAIL": "Forge <mail@example.test>",
+    "FORGE_FEATURE_AGENT_UI": "false",
+    "FORGE_CALLS_ENABLED": "false",
+    "FORGE_DESKTOP_RELEASE_ENABLED": "false",
+    "FORGE_OPERATIONS_MONITOR_ENABLED": "true",
+    "FORGE_OPERATIONS_WEBHOOK_URL": "https://alerts.test/hooks/x",
+    "FORGE_OPERATIONS_WEBHOOK_TOKEN": "valid-test-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "CRON_SECRET": "valid-test-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "FORGE_MONITORED_JOBS": "inbox.delivery"
+   },
+   "service": "app",
+   "options": {},
+   "output": {
+    "service": "app",
+    "environment": "production",
+    "ready": true,
+    "issues": []
    }
   },
   {

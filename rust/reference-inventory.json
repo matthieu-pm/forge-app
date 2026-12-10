@@ -38,7 +38,7 @@
     },
     {
       "area": "apps/forge/scripts",
-      "sourceFiles": 103,
+      "sourceFiles": 121,
       "testFiles": 10
     },
     {
@@ -98,8 +98,8 @@
     },
     {
       "area": "apps/forge/src/application/cycles",
-      "sourceFiles": 1,
-      "testFiles": 0
+      "sourceFiles": 3,
+      "testFiles": 2
     },
     {
       "area": "apps/forge/src/application/desktop-releases",
@@ -132,19 +132,24 @@
       "testFiles": 3
     },
     {
+      "area": "apps/forge/src/application/inbox",
+      "sourceFiles": 3,
+      "testFiles": 2
+    },
+    {
       "area": "apps/forge/src/application/issue-definitions",
       "sourceFiles": 2,
       "testFiles": 1
     },
     {
       "area": "apps/forge/src/application/issues",
-      "sourceFiles": 15,
+      "sourceFiles": 16,
       "testFiles": 3
     },
     {
       "area": "apps/forge/src/application/jobs",
-      "sourceFiles": 4,
-      "testFiles": 1
+      "sourceFiles": 5,
+      "testFiles": 2
     },
     {
       "area": "apps/forge/src/application/loops",
@@ -164,7 +169,7 @@
     {
       "area": "apps/forge/src/application/operations",
       "sourceFiles": 13,
-      "testFiles": 8
+      "testFiles": 9
     },
     {
       "area": "apps/forge/src/application/planning",
@@ -193,7 +198,7 @@
     },
     {
       "area": "apps/forge/src/application/recurring-issues",
-      "sourceFiles": 1,
+      "sourceFiles": 4,
       "testFiles": 1
     },
     {
@@ -243,7 +248,7 @@
     },
     {
       "area": "apps/forge/src/application/templates",
-      "sourceFiles": 3,
+      "sourceFiles": 4,
       "testFiles": 2
     },
     {
@@ -268,12 +273,12 @@
     },
     {
       "area": "apps/forge/src/components",
-      "sourceFiles": 276,
-      "testFiles": 117
+      "sourceFiles": 278,
+      "testFiles": 120
     },
     {
       "area": "apps/forge/src/db",
-      "sourceFiles": 8,
+      "sourceFiles": 10,
       "testFiles": 3
     },
     {
@@ -293,8 +298,8 @@
     },
     {
       "area": "apps/forge/src/lib",
-      "sourceFiles": 218,
-      "testFiles": 108
+      "sourceFiles": 222,
+      "testFiles": 110
     },
     {
       "area": "apps/forge/src/router.test.ts",
@@ -308,7 +313,7 @@
     },
     {
       "area": "apps/forge/src/routes",
-      "sourceFiles": 125,
+      "sourceFiles": 127,
       "testFiles": 2
     },
     {
@@ -392,11 +397,13 @@
     "apps/forge/src/routes/api/files/uploads/index.ts",
     "apps/forge/src/routes/api/health/live.ts",
     "apps/forge/src/routes/api/health/ready.ts",
+    "apps/forge/src/routes/api/internal/cycle-rollover.ts",
     "apps/forge/src/routes/api/internal/database-release-rehearsal.ts",
     "apps/forge/src/routes/api/internal/desktop/releases.ts",
     "apps/forge/src/routes/api/internal/desktop/releases/$version/pause.ts",
     "apps/forge/src/routes/api/internal/desktop/releases/$version/promote.ts",
     "apps/forge/src/routes/api/internal/environment.ts",
+    "apps/forge/src/routes/api/internal/inbox-delivery.ts",
     "apps/forge/src/routes/api/internal/issue-retention.ts",
     "apps/forge/src/routes/api/internal/loops.ts",
     "apps/forge/src/routes/api/internal/observability-check.ts",
@@ -806,7 +813,23 @@
       "sha256": "5a037dd6b2413473fe4c45c99900ba97634b87063274ae4636cc502da1900b7a"
     },
     {
-      "path": "apps/forge/drizzle/0075_agent_auto_connection_preference.sql",
+      "path": "apps/forge/drizzle/0075_shared_inbox.sql",
+      "sha256": "4378ed2f8abf70ea4b2553c818d8f23c54c56ac952422149417f475d9c1819dd"
+    },
+    {
+      "path": "apps/forge/drizzle/0076_recurring_issue_occurrences.sql",
+      "sha256": "9d0d5a88f89a5d247edebb91f99cbfbcdc885b0726e7481c8a055cc2b432b8ae"
+    },
+    {
+      "path": "apps/forge/drizzle/0077_recurring_skip_calendar.sql",
+      "sha256": "79bd296070a28b3a7f0a01550415d883393d385a67b6ac4a29739e884fa3d51d"
+    },
+    {
+      "path": "apps/forge/drizzle/0078_cycle_rollover.sql",
+      "sha256": "0a98fed6e35f46e443931bf6f2f779624bea3984d6fa5fcfd8b3f4df48b7298b"
+    },
+    {
+      "path": "apps/forge/drizzle/0079_agent_auto_connection_preference.sql",
       "sha256": "42cfde24ca913cf80771322799199130a875d0c2c3163be62bc33673a21c44c1"
     }
   ]

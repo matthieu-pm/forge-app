@@ -9,12 +9,13 @@ use url::Url;
 pub const RETENTION_WARN_SECONDS: f64 = 1_800.;
 pub const JOB_PAGE_SECONDS: f64 = 3_600.;
 pub const SIGNAL_MAX_AGE_SECONDS: f64 = 120.;
-pub const JOB_NAMES: [&str; 5] = [
+pub const JOB_NAMES: [&str; 6] = [
     "agent.retention",
     "product.retention",
     "workflow.health",
     "calls.sync",
     "issues.retention",
+    "inbox.delivery",
 ];
 pub const RUNBOOK_URL: &str =
     "https://github.com/matthieu-pm/forge-app/blob/main/docs/operations/readiness-and-alerts.md";

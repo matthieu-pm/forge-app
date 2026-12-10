@@ -70,6 +70,12 @@ pub fn recovery(args: &[String]) -> Result<Recovery> {
     }
     Recovery::parse(input)
 }
+fn job_result(result: std::result::Result<Value, crate::StoreError>) -> Result<Value> {
+    result.map_err(|error| match error {
+        crate::StoreError::Job(error) => error,
+        _ => Code::JobFailed.into(),
+    })
+}
 pub async fn command(
     store: &JobStore,
     args: &[String],
@@ -83,6 +89,10 @@ pub async fn command(
     {
         ["list"] => store.inspect(None).await,
         ["run-sla"] => crate::sla::run_jobs(store.database(), store).await,
+        ["run-cycles"] => job_result(crate::issues::rollover::run(store.database(), store).await),
+        ["run-recurring"] => job_result(crate::recurring::run(store.database(), store).await),
+        ["activate-inbox"] => job_result(crate::inbox::activate(store.database()).await),
+        ["run-inbox"] => job_result(crate::inbox::run(store.database(), 100).await),
         ["inspect", id] if !id.is_empty() => {
             let mut result = store.inspect(Some(uuid(id)?)).await?;
             let recovery = result["jobs"].as_array().ok_or(Code::JobFailed)?.iter().map(|job| {

@@ -226,6 +226,8 @@ pub fn recurring_payload(v: Value) -> Result<Value> {
             "firstDue",
             "interval",
             "unit",
+            "timezone",
+            "generationTime",
         ],
         false,
     )?;
@@ -239,7 +241,21 @@ pub fn recurring_payload(v: Value) -> Result<Value> {
     o.required("unit", |v| {
         enumeration(v, &["day", "week", "month", "year"])
     })?;
-    Ok(o.finish())
+    o.optional("timezone", recurrence_timezone)?;
+    o.optional("generationTime", |v| {
+        pattern(v, r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    })?;
+    let v = o.finish();
+    // The first generated occurrence must exist on the supported calendar.
+    let schedule = crate::recurrence::Schedule::from_value(&v)?;
+    crate::recurrence::occurrence_at(&schedule, 1)?;
+    Ok(v)
+}
+/// Any zone the source's Intl implementation accepts, without canonicalizing.
+pub fn recurrence_timezone(v: Value) -> Result<Value> {
+    let v = text(v, 0, 100, false)?;
+    crate::timezones::Zone::parse(v.as_str().unwrap())?;
+    Ok(v)
 }
 pub fn scope(v: Value, recurring: bool) -> Result<Value> {
     let mut o = Object::new(v, &["slug"], false)?;
@@ -251,9 +267,28 @@ pub fn scope(v: Value, recurring: bool) -> Result<Value> {
     Ok(o.finish())
 }
 pub fn save(v: Value, recurring: bool) -> Result<Value> {
-    let mut o = Object::new(v, &["slug", "id", "updatedAt", "payload"], false)?;
+    let mut o = Object::new(
+        v,
+        if recurring {
+            &[
+                "slug",
+                "commandKey",
+                "enabled",
+                "takeOwnership",
+                "id",
+                "updatedAt",
+                "payload",
+            ][..]
+        } else {
+            &["slug", "id", "updatedAt", "payload"][..]
+        },
+        false,
+    )?;
     if recurring {
         o.required("slug", |v| text(v, 1, 100, false))?;
+        o.required("commandKey", uuid)?;
+        o.optional("enabled", boolean)?;
+        o.optional("takeOwnership", boolean)?;
     } else {
         o.optional("slug", |v| text(v, 1, 100, false))?;
     }
@@ -316,6 +351,6 @@ pub fn empty_recurring(team: &str, timezone: &str, now: DateTime<Utc>) -> Result
         .ok_or(ContractError("date"))?;
     let template = empty("issue", Some(team));
     Ok(
-        json!({"icon":template["icon"],"title":"","content":null,"properties":template["properties"],"subIssues":[],"firstDue":first.format("%Y-%m-%d").to_string(),"interval":1,"unit":"week"}),
+        json!({"icon":template["icon"],"title":"","content":null,"properties":template["properties"],"subIssues":[],"firstDue":first.format("%Y-%m-%d").to_string(),"timezone":timezone,"generationTime":"09:00","interval":1,"unit":"week"}),
     )
 }

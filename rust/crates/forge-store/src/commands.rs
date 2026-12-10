@@ -124,7 +124,7 @@ fn history_envelope(value: Value, actor: &Actor, actor_name: &str) -> Result<Val
     let history: HistoryDetails =
         serde_json::from_value(value).map_err(|_| StoreError::InvalidInput)?;
     if history.version != 1
-        || !["command", "import"].contains(&history.origin.as_str())
+        || !["command", "import", "system"].contains(&history.origin.as_str())
         || history.changes.len() > 50
         || history.changes.iter().any(|change| {
             change.field.encode_utf16().count() > 100
@@ -139,10 +139,54 @@ fn history_envelope(value: Value, actor: &Actor, actor_name: &str) -> Result<Val
         Authentication::Session { .. } => "session",
         Authentication::ApiKey { .. } => "apiKey",
         Authentication::Agent { .. } | Authentication::Loop { .. } => "agent",
+        Authentication::Recurring { .. } => "recurring",
     };
     result["actor"] =
         json!({"userId": actor.user_id, "name": bounded_text(actor_name, 200), "kind": kind});
     Ok(result)
+}
+
+/// Writes that may need the independent recovery journal prepared first.
+#[async_trait]
+pub(crate) trait Prepare: std::ops::DerefMut<Target = PgConnection> + Send {
+    async fn prepare(&mut self) -> Result<(), StoreError>;
+}
+#[async_trait]
+impl Prepare for crate::database::JournalTransaction {
+    async fn prepare(&mut self) -> Result<(), StoreError> {
+        crate::database::JournalTransaction::prepare(self).await
+    }
+}
+/// A connection whose owning transaction is already journal-prepared, such as
+/// a durable job checkpoint.
+pub(crate) struct Prepared<'a>(pub &'a mut PgConnection);
+impl std::ops::Deref for Prepared<'_> {
+    type Target = PgConnection;
+    fn deref(&self) -> &PgConnection {
+        self.0
+    }
+}
+impl std::ops::DerefMut for Prepared<'_> {
+    fn deref_mut(&mut self) -> &mut PgConnection {
+        self.0
+    }
+}
+#[async_trait]
+impl Prepare for Prepared<'_> {
+    async fn prepare(&mut self) -> Result<(), StoreError> {
+        Ok(())
+    }
+}
+
+fn valid(command: &Command<'_>) -> Result<(), StoreError> {
+    if command.key.is_empty()
+        || command.key.encode_utf16().count() > 255
+        || command.operation.is_empty()
+        || !(200..=299).contains(&command.status)
+    {
+        return Err(StoreError::InvalidInput);
+    }
+    Ok(())
 }
 
 pub async fn execute<H: CommandHandler>(
@@ -151,23 +195,42 @@ pub async fn execute<H: CommandHandler>(
     command: Command<'_>,
     handler: &H,
 ) -> Result<Executed<H::Output>, StoreError> {
-    if command.key.is_empty()
-        || command.key.encode_utf16().count() > 255
-        || command.operation.is_empty()
-        || !(200..=299).contains(&command.status)
-    {
-        return Err(StoreError::InvalidInput);
-    }
-    let hash = command_input_hash(command.input);
-    let principal = actor.command_principal();
+    valid(&command)?;
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT id FROM organization WHERE id=$1 FOR KEY SHARE")
         .bind(&actor.workspace_id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(StoreError::Forbidden)?;
-    handler.before_actor(&mut tx, actor).await?;
-    let current = current_actor(&mut tx, actor).await?;
+    let result = execute_with(pool, &mut tx, actor, command, handler).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+/// Compose a command with a job checkpoint on the caller's prepared
+/// transaction, like the source's `executeCommandInTransaction`.
+pub(crate) async fn execute_in<H: CommandHandler>(
+    pool: &crate::Database,
+    connection: &mut PgConnection,
+    actor: &Actor,
+    command: Command<'_>,
+    handler: &H,
+) -> Result<Executed<H::Output>, StoreError> {
+    valid(&command)?;
+    execute_with(pool, &mut Prepared(connection), actor, command, handler).await
+}
+
+async fn execute_with<H: CommandHandler, T: Prepare>(
+    pool: &crate::Database,
+    tx: &mut T,
+    actor: &Actor,
+    command: Command<'_>,
+    handler: &H,
+) -> Result<Executed<H::Output>, StoreError> {
+    let hash = command_input_hash(command.input);
+    let principal = actor.command_principal();
+    handler.before_actor(tx, actor).await?;
+    let current = current_actor(tx, actor).await?;
     sqlx::query("SELECT set_config('forge.loop_run_id',$1,true)")
         .bind(
             current
@@ -175,19 +238,19 @@ pub async fn execute<H: CommandHandler>(
                 .as_ref()
                 .map_or("", |s| s.run_id.as_str()),
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
-    handler.authorize(&mut tx, &current, None).await?;
+    handler.authorize(tx, &current, None).await?;
     let (sla_enabled, sla_identity) = pool.sla_gate(&current.workspace_id);
     sqlx::query("SELECT set_config('forge.sla.workspace',$1,true),set_config('forge.sla.enabled',$2,true),set_config('forge.sla.identity',$3,true)")
-        .bind(&current.workspace_id).bind(if sla_enabled { "on" } else { "off" }).bind(sla_identity).execute(&mut *tx).await?;
+        .bind(&current.workspace_id).bind(if sla_enabled { "on" } else { "off" }).bind(sla_identity).execute(&mut **tx).await?;
     let reservation: Option<(Uuid,)> = sqlx::query_as(
         "INSERT INTO command_receipts(workspace_id,user_id,principal,operation,command_key,input_hash) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id",
-    ).bind(&actor.workspace_id).bind(&actor.user_id).bind(&principal).bind(command.operation).bind(command.key).bind(&hash).fetch_optional(&mut *tx).await?;
+    ).bind(&actor.workspace_id).bind(&actor.user_id).bind(&principal).bind(command.operation).bind(command.key).bind(&hash).fetch_optional(&mut **tx).await?;
     let Some((command_id,)) = reservation else {
         let receipt = sqlx::query_as::<_, Receipt>(
             "SELECT user_id,input_hash,response_body,completed_at FROM command_receipts WHERE workspace_id=$1 AND principal=$2 AND operation=$3 AND command_key=$4 FOR SHARE",
-        ).bind(&actor.workspace_id).bind(&principal).bind(command.operation).bind(command.key).fetch_optional(&mut *tx).await?.ok_or(StoreError::CommandReused)?;
+        ).bind(&actor.workspace_id).bind(&principal).bind(command.operation).bind(command.key).fetch_optional(&mut **tx).await?.ok_or(StoreError::CommandReused)?;
         if receipt.input_hash != hash || receipt.user_id != actor.user_id {
             return Err(StoreError::CommandReused);
         }
@@ -199,41 +262,37 @@ pub async fn execute<H: CommandHandler>(
             .ok_or(StoreError::CommandResultUnavailable)?;
         let value: H::Output =
             serde_json::from_str(&body).map_err(|_| StoreError::CommandResultUnavailable)?;
-        handler.authorize(&mut tx, &current, Some(&value)).await?;
-        tx.commit().await?;
+        handler.authorize(tx, &current, Some(&value)).await?;
         return Ok(Executed {
             replayed: true,
             value,
         });
     };
-    if let Some(value) = handler.legacy(&mut tx, &current, &command).await? {
+    if let Some(value) = handler.legacy(tx, &current, &command).await? {
         tx.prepare().await?;
         sqlx::query("DELETE FROM command_receipts WHERE id=$1")
             .bind(command_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        handler.authorize(&mut tx, &current, Some(&value)).await?;
-        tx.commit().await?;
+        handler.authorize(tx, &current, Some(&value)).await?;
         return Ok(Executed {
             replayed: true,
             value,
         });
     }
     tx.prepare().await?;
-    let result = handler.run(&mut tx, &current).await?;
+    let result = handler.run(tx, &current).await?;
     if result.resource_id.is_empty() || result.resource_type.is_empty() {
         return Err(StoreError::InvalidInput);
     }
     let response_body =
         command_input(&serde_json::to_value(&result.value).map_err(|_| StoreError::InvalidInput)?);
-    handler
-        .authorize(&mut tx, &current, Some(&result.value))
-        .await?;
+    handler.authorize(tx, &current, Some(&result.value)).await?;
     sqlx::query("INSERT INTO command_audit_events(workspace_id,command_id,actor_user_id,operation,resource_type,resource_id) VALUES($1,$2,$3,$4,$5,$6)")
-        .bind(&actor.workspace_id).bind(command_id).bind(&actor.user_id).bind(command.operation).bind(&result.resource_type).bind(&result.resource_id).execute(&mut *tx).await?;
+        .bind(&actor.workspace_id).bind(command_id).bind(&actor.user_id).bind(command.operation).bind(&result.resource_type).bind(&result.resource_id).execute(&mut **tx).await?;
     let actor_name: Option<(String,)> = sqlx::query_as("SELECT name FROM \"user\" WHERE id=$1")
         .bind(&current.user_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
     for (ordinal, mut event) in result.events.into_iter().enumerate() {
         if event.topic.starts_with("issue.") {
@@ -251,11 +310,10 @@ pub async fn execute<H: CommandHandler>(
             event.payload.insert("history".into(), history);
         }
         sqlx::query("INSERT INTO command_outbox_events(workspace_id,command_id,ordinal,topic,payload,created_at) VALUES($1,$2,$3,$4,$5,clock_timestamp())")
-            .bind(&actor.workspace_id).bind(command_id).bind(i32::try_from(ordinal).map_err(|_| StoreError::InvalidInput)?).bind(event.topic).bind(Value::Object(event.payload)).execute(&mut *tx).await?;
+            .bind(&actor.workspace_id).bind(command_id).bind(i32::try_from(ordinal).map_err(|_| StoreError::InvalidInput)?).bind(event.topic).bind(Value::Object(event.payload)).execute(&mut **tx).await?;
     }
     sqlx::query("UPDATE command_receipts SET response_body=$1,response_status=$2,resource_type=$3,resource_id=$4,completed_at=clock_timestamp() WHERE id=$5")
-        .bind(response_body).bind(i32::from(command.status)).bind(result.resource_type).bind(result.resource_id).bind(command_id).execute(&mut *tx).await?;
-    tx.commit().await?;
+        .bind(response_body).bind(i32::from(command.status)).bind(result.resource_type).bind(result.resource_id).bind(command_id).execute(&mut **tx).await?;
     Ok(Executed {
         replayed: false,
         value: result.value,

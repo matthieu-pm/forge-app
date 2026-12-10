@@ -13,7 +13,7 @@ use std::{
 };
 use uuid::Uuid;
 
-pub const OPERATIONS: [&str; 31] = [
+pub const OPERATIONS: [&str; 32] = [
     "http",
     "public_api",
     "agent_http",
@@ -40,6 +40,7 @@ pub const OPERATIONS: [&str; 31] = [
     "agent.retention",
     "product.retention",
     "issues.retention",
+    "inbox.delivery",
     "operations.monitor",
     "jobs.run",
     "workflow.health",

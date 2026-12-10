@@ -327,67 +327,108 @@ impl Creation<'_> {
             .transpose()?
             .or(self.team)
             .ok_or_else(|| invalid("Choose a team before creating this issue."))?;
-        if !array(p, "initiatives").is_empty()
-            || !array(p, "dependencies").is_empty()
-            || !text(p, "lead").is_empty()
-            || !array(p, "members").is_empty()
-        {
-            return Err(invalid(
-                "Issue properties contain project-only settings. Move those settings to the project template.",
-            ));
-        }
-        let statuses:Vec<String>=sqlx::query_scalar("SELECT id FROM issue_statuses WHERE workspace_id=$1 AND team_id=$2 AND (id=$3 OR name=$3) FOR SHARE").bind(&a.workspace_id).bind(team).bind(text(p,"status")).fetch_all(&mut *c).await?;
-        if statuses.len() != 1 {
-            return Err(invalid(
-                "An issue status in this template is unavailable. Choose a current status in the template and try again.",
-            ));
-        }
-        let mut labels = vec![];
-        for label in array(p, "labels") {
-            let rows:Vec<String>=sqlx::query_scalar("SELECT name FROM resource_labels WHERE workspace_id=$1 AND (team_id IS NULL OR team_id=$2) AND (id::text=$3 OR name=$3) AND COALESCE(definition->'archived','false'::jsonb)<>'true'::jsonb FOR SHARE").bind(&a.workspace_id).bind(team).bind(label.as_str().unwrap()).fetch_all(&mut *c).await?;
-            if rows.len() != 1 {
-                return Err(invalid(
-                    "An issue label is unavailable or ambiguous. Choose an active label in the template.",
-                ));
-            }
-            labels.push(rows[0].clone());
-        }
-        let mut value = forge_core::issues::blank(&statuses[0]);
-        for (key, v) in [
-            ("title", draft.title.clone()),
-            ("description", contract::document_text(&draft.content)),
-            ("descriptionDoc", draft.content),
-            ("priority", p["priority"].clone()),
-            ("assignee", json!(text(p, "assignee"))),
-            ("labels", json!(labels.join(","))),
-            (
-                "project",
-                draft
-                    .project
-                    .map_or_else(|| json!(text(p, "project")), |id| json!(id)),
-            ),
-            (
-                "parentId",
-                draft.parent.map_or_else(|| json!(""), |id| json!(id)),
-            ),
-            (
-                "triage",
-                json!(draft.parent.is_none() && self.input["triage"] == true),
-            ),
-        ] {
-            value[key] = v;
-        }
-        if let Some(estimate) = p.get("estimate") {
-            value["estimate"] = estimate.clone();
-        }
-        let assignee = if text(p, "assignee").is_empty() {
-            Value::Null
-        } else {
-            p["assignee"].clone()
-        };
-        let input=CreateIssue::parse(json!({"commandKey":self.input["commandKey"],"teamId":team,"assigneeId":assignee,"draft":value})).map_err(|_|StoreError::InvalidInput)?;
-        issues::create_in(c, a, &input, self.options.issues).await
+        canonical_issue(
+            c,
+            a,
+            CanonicalIssue {
+                command_key: &self.input["commandKey"],
+                team,
+                title: draft.title,
+                content: draft.content,
+                properties: p,
+                parent: draft.parent,
+                project: draft.project,
+                triage: self.input["triage"] == true,
+                due_date: "",
+            },
+            self.options.issues,
+        )
+        .await
     }
+}
+/// One template-shaped issue, validated like `canonicalTemplateIssueCommand`.
+pub(crate) struct CanonicalIssue<'a> {
+    pub command_key: &'a Value,
+    pub team: Uuid,
+    pub title: &'a Value,
+    pub content: Value,
+    pub properties: &'a Value,
+    pub parent: Option<Uuid>,
+    pub project: Option<Uuid>,
+    pub triage: bool,
+    pub due_date: &'a str,
+}
+/// Validate template properties against live statuses and labels, then
+/// compose canonical issue creation in the caller's command transaction.
+pub(crate) async fn canonical_issue(
+    c: &mut PgConnection,
+    a: &Actor,
+    draft: CanonicalIssue<'_>,
+    options: IssueOptions,
+) -> Result<CommandResult<Uuid>, StoreError> {
+    let p = draft.properties;
+    let team = draft.team;
+    if !array(p, "initiatives").is_empty()
+        || !array(p, "dependencies").is_empty()
+        || !text(p, "lead").is_empty()
+        || !array(p, "members").is_empty()
+    {
+        return Err(invalid(
+            "Issue properties contain project-only settings. Move those settings to the project template.",
+        ));
+    }
+    let statuses:Vec<String>=sqlx::query_scalar("SELECT id FROM issue_statuses WHERE workspace_id=$1 AND team_id=$2 AND (id=$3 OR name=$3) FOR SHARE").bind(&a.workspace_id).bind(team).bind(text(p,"status")).fetch_all(&mut *c).await?;
+    if statuses.len() != 1 {
+        return Err(invalid(
+            "An issue status in this template is unavailable. Choose a current status in the template and try again.",
+        ));
+    }
+    let mut labels = vec![];
+    for label in array(p, "labels") {
+        let rows:Vec<String>=sqlx::query_scalar("SELECT name FROM resource_labels WHERE workspace_id=$1 AND (team_id IS NULL OR team_id=$2) AND (id::text=$3 OR name=$3) AND COALESCE(definition->'archived','false'::jsonb)<>'true'::jsonb FOR SHARE").bind(&a.workspace_id).bind(team).bind(label.as_str().unwrap_or_default()).fetch_all(&mut *c).await?;
+        if rows.len() != 1 {
+            return Err(invalid(
+                "An issue label is unavailable or ambiguous. Choose an active label in the template.",
+            ));
+        }
+        labels.push(rows[0].clone());
+    }
+    let mut value = forge_core::issues::blank(&statuses[0]);
+    for (key, v) in [
+        ("title", draft.title.clone()),
+        ("description", contract::document_text(&draft.content)),
+        ("descriptionDoc", draft.content),
+        ("priority", p["priority"].clone()),
+        ("assignee", json!(text(p, "assignee"))),
+        ("labels", json!(labels.join(","))),
+        (
+            "project",
+            draft
+                .project
+                .map_or_else(|| json!(text(p, "project")), |id| json!(id)),
+        ),
+        ("dueDate", json!(draft.due_date)),
+        (
+            "parentId",
+            draft.parent.map_or_else(|| json!(""), |id| json!(id)),
+        ),
+        ("triage", json!(draft.parent.is_none() && draft.triage)),
+    ] {
+        value[key] = v;
+    }
+    if let Some(estimate) = p.get("estimate") {
+        value["estimate"] = estimate.clone();
+    }
+    let assignee = if text(p, "assignee").is_empty() {
+        Value::Null
+    } else {
+        p["assignee"].clone()
+    };
+    let input = CreateIssue::parse(
+        json!({"commandKey":draft.command_key,"teamId":team,"assigneeId":assignee,"draft":value}),
+    )
+    .map_err(|_| StoreError::InvalidInput)?;
+    issues::create_in(c, a, &input, options).await
 }
 #[derive(FromRow)]
 struct Project {

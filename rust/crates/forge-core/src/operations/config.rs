@@ -432,6 +432,9 @@ fn app(s: &mut Inspector<'_>, env: &Env, environment: &str) {
             s.add(name, "must select vercel or cloudflare");
         }
     };
+    if s.flag("FORGE_CYCLE_ROLLOVER_JOBS_ENABLED", false) {
+        s.secret("CRON_SECRET");
+    }
     if s.flag("FORGE_SLA_JOBS_ENABLED", false) {
         s.secret("CRON_SECRET");
         scheduler(s, "FORGE_SLA_SCHEDULER_DRIVER");
@@ -443,6 +446,9 @@ fn app(s: &mut Inspector<'_>, env: &Env, environment: &str) {
     }
     if s.flag("FORGE_ISSUE_RETENTION_ENABLED", false) {
         s.secret("FORGE_ISSUE_RETENTION_SECRET");
+    }
+    if s.flag("FORGE_INBOX_DELIVERY_ENABLED", false) {
+        s.secret("FORGE_INBOX_DELIVERY_SECRET");
     }
     if s.flag("FORGE_OPERATIONS_MONITOR_ENABLED", false) {
         s.origin("FORGE_OPERATIONS_WEBHOOK_URL", deployed, true, None);

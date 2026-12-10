@@ -13,6 +13,7 @@ pub mod desktop_retention;
 mod documents;
 pub mod files;
 mod imports;
+pub mod inbox;
 pub mod invitation_workflow;
 mod issues;
 pub mod loops;
@@ -61,6 +62,7 @@ pub fn router_with_state(state: state::AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
         .route("/api/workspace/sla", post(sla::read))
+        .route("/api/workspace/inbox", post(inbox::read))
         .route("/api/workspace/calls", post(calls::list))
         .route("/api/workspace/calls/read", post(calls::read))
         .route("/api/workspace/calls/import", post(calls::import))
@@ -433,6 +435,14 @@ pub fn router_with_state(state: state::AppState) -> Router {
         .route("/api/health/ready", get(ready))
         .route("/api/files/{*path}", axum::routing::any(files::handle))
         .route("/api/internal/sla-jobs", axum::routing::any(sla::scheduler))
+        .route(
+            "/api/internal/cycle-rollover",
+            axum::routing::any(inbox::cycle_rollover),
+        )
+        .route(
+            "/api/internal/inbox-delivery",
+            axum::routing::any(inbox::delivery),
+        )
         .route("/api/internal/loops", axum::routing::any(loops::scheduler))
         .route(
             "/api/internal/issue-retention",

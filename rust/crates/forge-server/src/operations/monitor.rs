@@ -127,16 +127,30 @@ pub async fn run(
     let started = std::time::Instant::now();
     monitor::destination(env).map_err(|_| Fault)?;
     let jobs = monitor::monitored_jobs(env).map_err(|_| Fault)?;
-    let (heartbeats, samples) =
+    let (heartbeats, mut samples) =
         tokio::try_join!(store.heartbeats(), store.samples(now as f64)).map_err(|_| Fault)?;
+    // FOR-33: the enabled outbox supplies its own age sample and pages dead or
+    // reconciliation-required deliveries through the same receipts.
+    let outbox = if env.get("FORGE_MONITOR_OUTBOX").is_some_and(|v| v == "true") {
+        Some(store.outbox_health(now as f64).await.map_err(|_| Fault)?)
+    } else {
+        None
+    };
+    if let Some((sample, _)) = &outbox {
+        samples.retain(|s| s.key != "outbox-age");
+        samples.insert(0, sample.clone());
+    }
     let required = monitor::required_signals(env);
-    let findings = monitor::evaluate(&monitor::Input {
+    let mut findings = monitor::evaluate(&monitor::Input {
         now: now as f64 + started.elapsed().as_secs_f64() * 1_000.,
         jobs: &jobs,
         heartbeats: &heartbeats,
         samples: &samples,
         required_signals: &required,
     });
+    if let Some((_, outbox)) = outbox {
+        findings.extend(outbox);
+    }
     let delivery = dispatch(&findings, store, env, transport, staged).await?;
     Ok(monitor::outcome(findings.len(), delivery))
 }

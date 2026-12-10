@@ -3,7 +3,7 @@
 //! never subjects or payloads.
 use crate::StoreError;
 use chrono::{DateTime, Utc};
-use forge_core::operations::monitor::{Heartbeat, Sample};
+use forge_core::operations::monitor::{Finding, Heartbeat, Sample};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -163,6 +163,20 @@ impl MonitorStore {
                 }),
         );
         Ok(samples)
+    }
+
+    /// FOR-33 outbox freshness and paging findings (dead or reconciliation
+    /// jobs), counted without exposing subjects, payloads or idempotency keys.
+    pub async fn outbox_health(&self, now: f64) -> Result<(Sample, Vec<Finding>), StoreError> {
+        let at = DateTime::from_timestamp_millis(now as i64).ok_or(StoreError::InvalidInput)?;
+        let health =
+            crate::jobs::outbox::health(&crate::Database::new(self.pool.clone()), at).await?;
+        let mut sample: Sample = serde_json::from_value(health["sample"].clone())
+            .map_err(|_| StoreError::InvalidInput)?;
+        sample.observed_at = now;
+        let findings = serde_json::from_value(health["findings"].clone())
+            .map_err(|_| StoreError::InvalidInput)?;
+        Ok((sample, findings))
     }
 
     /// One delivery owner per alert episode; an expired owner can be replaced.

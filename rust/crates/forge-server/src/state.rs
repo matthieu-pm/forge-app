@@ -122,6 +122,8 @@ pub struct AppState {
     pub(crate) model_proxy: Option<Arc<crate::model_proxy::Settings>>,
     pub(crate) profile_editing: bool,
     pub(crate) sla_scheduler: Option<Arc<crate::retention::Settings>>,
+    pub(crate) cycle_rollover: Option<Arc<crate::retention::Settings>>,
+    pub(crate) inbox_delivery: Option<Arc<crate::retention::Settings>>,
     pub(crate) issue_retention: Option<Arc<crate::retention::Settings>>,
     pub(crate) files: Option<Arc<crate::files::Services>>,
     pub(crate) pool: Option<forge_store::Database>,
@@ -211,6 +213,8 @@ impl AppState {
             files: None,
             issue_retention: None,
             sla_scheduler: None,
+            cycle_rollover: None,
+            inbox_delivery: None,
             profile_editing: false,
         }
     }
@@ -229,6 +233,14 @@ impl AppState {
     }
     pub fn with_sla_scheduler(mut self, enabled: bool, secret: String) -> Self {
         self.sla_scheduler = Some(Arc::new(crate::retention::Settings { enabled, secret }));
+        self
+    }
+    pub fn with_cycle_rollover(mut self, enabled: bool, secret: String) -> Self {
+        self.cycle_rollover = Some(Arc::new(crate::retention::Settings { enabled, secret }));
+        self
+    }
+    pub fn with_inbox_delivery(mut self, enabled: bool, secret: String) -> Self {
+        self.inbox_delivery = Some(Arc::new(crate::retention::Settings { enabled, secret }));
         self
     }
     pub fn with_profile_editing(mut self, enabled: bool) -> Self {

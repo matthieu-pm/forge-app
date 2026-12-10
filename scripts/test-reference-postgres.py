@@ -7,6 +7,7 @@ The original test assertions and their target guards are unchanged.
 """
 
 from contextlib import ExitStack, contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,12 @@ FIXTURES = (
     ("FORGE_SLA_TEST_DATABASE_URL", 56525, "for125_sla_test", "forge_reference_test", True),
     # This suite applies the journal itself and records its own checkpoints.
     ("FORGE_PREF_IMPORT_TEST_DATABASE_URL", 55444, "for144_acceptance", "forge_reference_test", False),
+    # These suites apply the ordered migration SQL themselves; FOR-69 also
+    # rehearses its own migration inside a transaction before committing it.
+    ("FORGE_OUTBOX_TEST_DATABASE_URL", 56433, "for33_outbox_test", "forge_reference_test", False),
+    ("FORGE_INBOX_TEST_DATABASE_URL", 56565, "for65_inbox_test", "forge_reference_test", False),
+    ("FORGE_RECURRING_TEST_DATABASE_URL", 56468, "for68_recurring_test", "forge_reference_test", False),
+    ("FORGE_ROLLOVER_TEST_DATABASE_URL", 56469, "for69_cycles_test", "forge_reference_test", False),
 )
 
 
@@ -68,11 +75,32 @@ def fixture(temporary, environment, port, name, user, migrate):
             run(["pg_ctl", "-D", str(data), "-m", "fast", "-w", "stop"], environment)
 
 
+def hold_reference_lock():
+    """Queue behind any other run on this machine; the fixed ports and their
+    guards in the reference suites stay unchanged. The kernel releases the
+    lock when this process exits for any reason, including Ctrl-C."""
+    handle = (Path(tempfile.gettempdir()) / "forge-reference-postgres.lock").open("a+")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.seek(0)
+        holder = handle.read().strip() or "unknown"
+        print(f"Waiting for reference Postgres lock held by pid {holder}.", flush=True)
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        print("Acquired reference Postgres lock.", flush=True)
+    handle.seek(0)
+    handle.truncate()
+    handle.write(str(os.getpid()))
+    handle.flush()
+    return handle
+
+
 def main():
     for executable in ("initdb", "pg_ctl", "psql", "bun", "node"):
         if not shutil.which(executable):
             print(f"Required local test tool is unavailable: {executable}", file=sys.stderr)
             return 1
+    lock = hold_reference_lock()  # noqa: F841 - held until the process exits
     real_bun = shutil.which("bun")
     # The reference suite deliberately supports external fixture opt-ins. Do
     # not accidentally enable those through a developer's shell environment.
@@ -97,7 +125,7 @@ def main():
             for variable, port, name, user, migrate in FIXTURES:
                 environment[variable] = stack.enter_context(
                     fixture(temporary, environment, port, name, user, migrate))
-            print("Running every reference suite with jobs, SLA and preference-import local fixtures enabled; two Vitest workers per package.", flush=True)
+            print("Running every reference suite with jobs, SLA, preference-import, outbox, inbox, recurring and cycle-rollover local fixtures enabled; two Vitest workers per package.", flush=True)
             return subprocess.run([str(shim), "run", "test", "--force"],
                                   cwd=ROOT, env=environment).returncode
 

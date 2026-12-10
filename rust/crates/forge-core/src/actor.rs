@@ -48,10 +48,24 @@ pub const API_SCOPES: [ApiScope; 11] = [
     rename_all_fields = "camelCase"
 )]
 pub enum Authentication {
-    Session { session_id: String },
-    ApiKey { credential_id: String },
-    Loop { loop_id: String, run_id: String },
-    Agent { run_id: String, token_id: String },
+    Session {
+        session_id: String,
+    },
+    ApiKey {
+        credential_id: String,
+    },
+    Loop {
+        loop_id: String,
+        run_id: String,
+    },
+    Agent {
+        run_id: String,
+        token_id: String,
+    },
+    /// A background generation acting for an active schedule's current owner.
+    Recurring {
+        schedule_id: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +138,7 @@ impl Actor {
             Authentication::ApiKey { credential_id } => format!("apiKey:{credential_id}"),
             Authentication::Agent { run_id, .. } => format!("agent:{run_id}:{}", self.user_id),
             Authentication::Loop { loop_id, run_id } => format!("loop:{loop_id}:{run_id}"),
+            Authentication::Recurring { schedule_id } => format!("recurring:{schedule_id}"),
         }
     }
 }

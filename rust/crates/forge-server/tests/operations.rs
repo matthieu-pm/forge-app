@@ -706,6 +706,92 @@ async fn isolated_postgres_readiness_receipts_and_concurrent_delivery() {
         )
     );
 
+    // FOR-33: dead and reconciliation-required outbox deliveries page once
+    // through the same receipts, without subjects or payloads.
+    sqlx::query(&format!("CREATE TABLE {namespace}.background_jobs(kind text,state text,scheduled_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),input jsonb)"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO background_jobs(kind,state,input) VALUES('outbox-delivery-v1:fixture','dead','{\"workspaceId\":\"PRIVATE-workspace\"}'),('outbox-delivery-v1:fixture','completed',NULL),('other-kind','dead',NULL)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (sample, outbox) = store.outbox_health(clock() as f64).await.unwrap();
+    assert_eq!(sample.key, "outbox-age");
+    assert!(sample.since.is_some() && sample.value.unwrap() >= 0.);
+    assert_eq!(outbox.len(), 1);
+    assert_eq!(
+        (
+            outbox[0].code.as_str(),
+            outbox[0].signal.as_str(),
+            outbox[0].severity.as_str()
+        ),
+        ("OUTBOX_DEAD", "outbox.dead", "page")
+    );
+    assert_eq!(outbox[0].value, Some(1.));
+    inbox.status.store(500, Ordering::SeqCst);
+    assert_eq!(
+        monitor::dispatch(&outbox, &store, &configuration, &http, false)
+            .await
+            .unwrap()
+            .failed,
+        1
+    );
+    inbox.status.store(204, Ordering::SeqCst);
+    assert_eq!(
+        monitor::dispatch(&outbox, &store, &configuration, &http, false)
+            .await
+            .unwrap()
+            .delivered,
+        1
+    );
+    assert_eq!(
+        monitor::dispatch(&outbox, &store, &configuration, &http, false)
+            .await
+            .unwrap()
+            .suppressed,
+        1
+    );
+    {
+        let received = inbox.received.lock().unwrap();
+        let page = &received.last().unwrap().1;
+        assert_eq!(
+            (page["code"].as_str(), page["signal"].as_str()),
+            (Some("OUTBOX_DEAD"), Some("outbox.dead"))
+        );
+        let text = page.to_string();
+        assert!(
+            !text.contains("PRIVATE-")
+                && !text.contains("workspaceId")
+                && !text.contains("payload")
+        );
+    }
+    // The enabled monitor replaces a stale stored outbox sample with the live
+    // collector and pages reconciliation without a missing/stale signal.
+    sqlx::query("UPDATE background_jobs SET state='reconcile' WHERE state='dead' AND kind LIKE 'outbox-delivery-v1:%'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO operational_metric_health(key,value,observed_at) VALUES('outbox-age',0,clock_timestamp()-interval '1 day') ON CONFLICT(key) DO UPDATE SET observed_at=EXCLUDED.observed_at")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut enabled = configuration.clone();
+    enabled.insert("FORGE_MONITOR_OUTBOX".into(), "true".into());
+    enabled.insert("FORGE_MONITORED_JOBS".into(), "agent.retention".into());
+    let before = inbox.received.lock().unwrap().len();
+    let result = monitor::run(&store, &enabled, clock(), &http, false)
+        .await
+        .unwrap();
+    assert!(result["delivered"].as_u64().unwrap() > 0);
+    let pages: Vec<Value> = inbox.received.lock().unwrap()[before..]
+        .iter()
+        .map(|(_, b)| b.clone())
+        .collect();
+    assert!(pages.iter().any(
+        |p| p["code"] == "OUTBOX_RECONCILIATION_REQUIRED" && p["signal"] == "outbox.reconcile"
+    ));
+    assert!(!pages.iter().any(|p| p["signal"] == "outbox-age"));
     pool.close().await;
     sqlx::query(&format!("DROP SCHEMA {namespace} CASCADE"))
         .execute(&admin)
@@ -1941,7 +2027,13 @@ async fn every_inventoried_internal_route_is_accounted_for() {
     let inventory: Value =
         serde_json::from_str(include_str!("../../../reference-inventory.json")).unwrap();
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let earlier = ["issue-retention", "loops", "sla-jobs"];
+    let earlier = [
+        "cycle-rollover",
+        "inbox-delivery",
+        "issue-retention",
+        "loops",
+        "sla-jobs",
+    ];
     let mut covered = Vec::new();
     for route in inventory["routes"]
         .as_array()

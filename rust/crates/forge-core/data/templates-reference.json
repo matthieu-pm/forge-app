@@ -95078,6 +95078,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-02-29",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95108,7 +95110,9 @@
         "subIssues": [],
         "firstDue": "2028-02-29",
         "interval": 1,
-        "unit": "week"
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -95137,38 +95141,13 @@
         },
         "subIssues": [],
         "firstDue": "0000-01-01",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
       },
-      "valid": true,
-      "output": {
-        "icon": {
-          "kind": "icon",
-          "value": "File01Icon",
-          "color": "#a1a1aa"
-        },
-        "title": "Weekly review",
-        "content": null,
-        "properties": {
-          "teamIds": [
-            "00000000-0000-4000-8000-000000000001"
-          ],
-          "status": "Backlog",
-          "priority": "No priority",
-          "assignee": null,
-          "lead": null,
-          "members": [],
-          "project": null,
-          "initiatives": [],
-          "labels": [],
-          "dependencies": []
-        },
-        "subIssues": [],
-        "firstDue": "0000-01-01",
-        "interval": 1,
-        "unit": "week"
-      }
+      "valid": false
     },
     {
       "kind": "recurring",
@@ -95196,6 +95175,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-02-29",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95228,6 +95209,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-31",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95260,6 +95243,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-1-2",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95292,6 +95277,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-12-31",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95322,7 +95309,9 @@
         "subIssues": [],
         "firstDue": "2030-12-31",
         "interval": 1,
-        "unit": "week"
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -95351,6 +95340,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 0,
         "unit": "week",
         "extra": "strip"
@@ -95383,6 +95374,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95413,7 +95406,9 @@
         "subIssues": [],
         "firstDue": "2030-01-09",
         "interval": 1,
-        "unit": "week"
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -95442,6 +95437,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 100,
         "unit": "week",
         "extra": "strip"
@@ -95472,7 +95469,9 @@
         "subIssues": [],
         "firstDue": "2030-01-09",
         "interval": 100,
-        "unit": "week"
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -95501,6 +95500,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 101,
         "unit": "week",
         "extra": "strip"
@@ -95533,6 +95534,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1.5,
         "unit": "week",
         "extra": "strip"
@@ -95565,6 +95568,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "day",
         "extra": "strip"
@@ -95595,7 +95600,9 @@
         "subIssues": [],
         "firstDue": "2030-01-09",
         "interval": 1,
-        "unit": "day"
+        "unit": "day",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -95624,6 +95631,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95654,7 +95663,9 @@
         "subIssues": [],
         "firstDue": "2030-01-09",
         "interval": 1,
-        "unit": "week"
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -95683,6 +95694,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "month",
         "extra": "strip"
@@ -95713,7 +95726,9 @@
         "subIssues": [],
         "firstDue": "2030-01-09",
         "interval": 1,
-        "unit": "month"
+        "unit": "month",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -95742,6 +95757,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "year",
         "extra": "strip"
@@ -95772,7 +95789,9 @@
         "subIssues": [],
         "firstDue": "2030-01-09",
         "interval": 1,
-        "unit": "year"
+        "unit": "year",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -95801,6 +95820,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "hour",
         "extra": "strip"
@@ -95833,6 +95854,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95865,6 +95888,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95895,7 +95920,9 @@
         "subIssues": [],
         "firstDue": "2030-01-09",
         "interval": 1,
-        "unit": "week"
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -95924,6 +95951,8 @@
         },
         "subIssues": [],
         "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week",
         "extra": "strip"
@@ -95954,7 +95983,9 @@
         "subIssues": [],
         "firstDue": "2030-01-09",
         "interval": 1,
-        "unit": "week"
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     },
     {
@@ -96125,6 +96156,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "payload": {
           "icon": {
             "kind": "icon",
@@ -96149,6 +96181,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         }
@@ -96156,6 +96190,7 @@
       "valid": true,
       "output": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "payload": {
           "icon": {
             "kind": "icon",
@@ -96181,7 +96216,9 @@
           "subIssues": [],
           "firstDue": "2030-01-09",
           "interval": 1,
-          "unit": "week"
+          "unit": "week",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00"
         }
       }
     },
@@ -96267,6 +96304,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "payload": {
           "icon": {
             "kind": "icon",
@@ -96291,6 +96329,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         },
@@ -96299,6 +96339,7 @@
       "valid": true,
       "output": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "id": "00000000-0000-4000-8000-000000000001",
         "payload": {
           "icon": {
@@ -96325,7 +96366,9 @@
           "subIssues": [],
           "firstDue": "2030-01-09",
           "interval": 1,
-          "unit": "week"
+          "unit": "week",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00"
         }
       }
     },
@@ -96374,6 +96417,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "payload": {
           "icon": {
             "kind": "icon",
@@ -96398,6 +96442,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         },
@@ -96489,6 +96535,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "payload": {
           "icon": {
             "kind": "icon",
@@ -96513,6 +96560,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         },
@@ -96605,6 +96654,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "payload": {
           "icon": {
             "kind": "icon",
@@ -96629,6 +96679,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         },
@@ -96638,6 +96690,7 @@
       "valid": true,
       "output": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "id": "00000000-0000-4000-8000-000000000001",
         "updatedAt": "2030-01-01T00:00:00Z",
         "payload": {
@@ -96665,7 +96718,9 @@
           "subIssues": [],
           "firstDue": "2030-01-09",
           "interval": 1,
-          "unit": "week"
+          "unit": "week",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00"
         }
       }
     },
@@ -96715,6 +96770,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "payload": {
           "icon": {
             "kind": "icon",
@@ -96739,6 +96795,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         },
@@ -96792,6 +96850,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "payload": {
           "icon": {
             "kind": "icon",
@@ -96816,6 +96875,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         },
@@ -97026,6 +97087,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "id": "00000000-0000-4000-8000-000000000001",
         "updatedAt": "2030-01-01T00:00Z",
         "payload": {
@@ -97052,6 +97114,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         }
@@ -97062,6 +97126,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "id": "00000000-0000-4000-8000-000000000001",
         "updatedAt": "2030-01-01T24:00:00Z",
         "payload": {
@@ -97088,6 +97153,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         }
@@ -97098,6 +97165,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "id": "00000000-0000-4000-8000-000000000001",
         "updatedAt": "2030-01-01T00:00:60Z",
         "payload": {
@@ -97124,6 +97192,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         }
@@ -97134,6 +97204,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "id": "00000000-0000-4000-8000-000000000001",
         "updatedAt": "2030-01-01T00:00:00.1Z",
         "payload": {
@@ -97160,6 +97231,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         }
@@ -97167,6 +97240,7 @@
       "valid": true,
       "output": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "id": "00000000-0000-4000-8000-000000000001",
         "updatedAt": "2030-01-01T00:00:00.1Z",
         "payload": {
@@ -97194,7 +97268,9 @@
           "subIssues": [],
           "firstDue": "2030-01-09",
           "interval": 1,
-          "unit": "week"
+          "unit": "week",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00"
         }
       }
     },
@@ -97202,6 +97278,7 @@
       "kind": "recurringSave",
       "input": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "id": "00000000-0000-4000-8000-000000000001",
         "updatedAt": "0000-01-01T00:00:00Z",
         "payload": {
@@ -97228,6 +97305,8 @@
           },
           "subIssues": [],
           "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
           "interval": 1,
           "unit": "week"
         }
@@ -97235,6 +97314,7 @@
       "valid": true,
       "output": {
         "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
         "id": "00000000-0000-4000-8000-000000000001",
         "updatedAt": "0000-01-01T00:00:00Z",
         "payload": {
@@ -97262,8 +97342,1344 @@
           "subIssues": [],
           "firstDue": "2030-01-09",
           "interval": 1,
+          "unit": "week",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00"
+        }
+      }
+    },
+    {
+      "kind": "recurringSave",
+      "input": {
+        "slug": "team",
+        "payload": {
+          "icon": {
+            "kind": "icon",
+            "value": "File01Icon",
+            "color": "#a1a1aa"
+          },
+          "title": " Weekly review ",
+          "content": null,
+          "properties": {
+            "teamIds": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "status": "Backlog",
+            "priority": "No priority",
+            "assignee": null,
+            "lead": null,
+            "members": [],
+            "project": null,
+            "initiatives": [],
+            "labels": [],
+            "dependencies": []
+          },
+          "subIssues": [],
+          "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
+          "interval": 1,
           "unit": "week"
         }
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurringSave",
+      "input": {
+        "slug": "team",
+        "commandKey": "not-a-uuid",
+        "payload": {
+          "icon": {
+            "kind": "icon",
+            "value": "File01Icon",
+            "color": "#a1a1aa"
+          },
+          "title": " Weekly review ",
+          "content": null,
+          "properties": {
+            "teamIds": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "status": "Backlog",
+            "priority": "No priority",
+            "assignee": null,
+            "lead": null,
+            "members": [],
+            "project": null,
+            "initiatives": [],
+            "labels": [],
+            "dependencies": []
+          },
+          "subIssues": [],
+          "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
+          "interval": 1,
+          "unit": "week"
+        }
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurringSave",
+      "input": {
+        "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
+        "payload": {
+          "icon": {
+            "kind": "icon",
+            "value": "File01Icon",
+            "color": "#a1a1aa"
+          },
+          "title": " Weekly review ",
+          "content": null,
+          "properties": {
+            "teamIds": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "status": "Backlog",
+            "priority": "No priority",
+            "assignee": null,
+            "lead": null,
+            "members": [],
+            "project": null,
+            "initiatives": [],
+            "labels": [],
+            "dependencies": []
+          },
+          "subIssues": [],
+          "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
+          "interval": 1,
+          "unit": "week"
+        },
+        "enabled": true,
+        "takeOwnership": false
+      },
+      "valid": true,
+      "output": {
+        "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
+        "enabled": true,
+        "takeOwnership": false,
+        "payload": {
+          "icon": {
+            "kind": "icon",
+            "value": "File01Icon",
+            "color": "#a1a1aa"
+          },
+          "title": "Weekly review",
+          "content": null,
+          "properties": {
+            "teamIds": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "status": "Backlog",
+            "priority": "No priority",
+            "assignee": null,
+            "lead": null,
+            "members": [],
+            "project": null,
+            "initiatives": [],
+            "labels": [],
+            "dependencies": []
+          },
+          "subIssues": [],
+          "firstDue": "2030-01-09",
+          "interval": 1,
+          "unit": "week",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00"
+        }
+      }
+    },
+    {
+      "kind": "recurringSave",
+      "input": {
+        "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
+        "payload": {
+          "icon": {
+            "kind": "icon",
+            "value": "File01Icon",
+            "color": "#a1a1aa"
+          },
+          "title": " Weekly review ",
+          "content": null,
+          "properties": {
+            "teamIds": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "status": "Backlog",
+            "priority": "No priority",
+            "assignee": null,
+            "lead": null,
+            "members": [],
+            "project": null,
+            "initiatives": [],
+            "labels": [],
+            "dependencies": []
+          },
+          "subIssues": [],
+          "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
+          "interval": 1,
+          "unit": "week"
+        },
+        "enabled": "yes"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurringSave",
+      "input": {
+        "slug": "team",
+        "commandKey": "00000000-0000-4000-8000-0000000000aa",
+        "payload": {
+          "icon": {
+            "kind": "icon",
+            "value": "File01Icon",
+            "color": "#a1a1aa"
+          },
+          "title": " Weekly review ",
+          "content": null,
+          "properties": {
+            "teamIds": [
+              "00000000-0000-4000-8000-000000000001"
+            ],
+            "status": "Backlog",
+            "priority": "No priority",
+            "assignee": null,
+            "lead": null,
+            "members": [],
+            "project": null,
+            "initiatives": [],
+            "labels": [],
+            "dependencies": []
+          },
+          "subIssues": [],
+          "firstDue": "2030-01-09",
+          "timezone": "Europe/Paris",
+          "generationTime": "09:00",
+          "interval": 1,
+          "unit": "week"
+        },
+        "takeOwnership": null
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "UTC",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "interval": 1,
+        "unit": "week",
+        "timezone": "UTC",
+        "generationTime": "09:00"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "interval": 1,
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "europe/paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "interval": 1,
+        "unit": "week",
+        "timezone": "europe/paris",
+        "generationTime": "09:00"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Asia/Calcutta",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "interval": 1,
+        "unit": "week",
+        "timezone": "Asia/Calcutta",
+        "generationTime": "09:00"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Invalid/Zone",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "+02:00",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "interval": 1,
+        "unit": "week",
+        "timezone": "+02:00",
+        "generationTime": "09:00"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "00:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "interval": 1,
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "00:00"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "interval": 1,
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "23:59",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "interval": 1,
+        "unit": "week",
+        "timezone": "Europe/Paris",
+        "generationTime": "23:59"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "24:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "9:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:60",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "2030-01-09",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00:00",
+        "interval": 1,
+        "unit": "week"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "9999-12-01",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 100,
+        "unit": "year"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "9999-11-30",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "month"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "9999-12-31",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "day"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "9998-12-31",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "year"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "0999-12-30",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "day"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "1000-01-01",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "day"
+      },
+      "valid": false
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "1000-01-02",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "day"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "1000-01-02",
+        "interval": 1,
+        "unit": "day",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "1000-01-03",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "day"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "1000-01-03",
+        "interval": 1,
+        "unit": "day",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
+      }
+    },
+    {
+      "kind": "recurring",
+      "input": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": " Weekly review ",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "9999-12-28",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
+        "interval": 1,
+        "unit": "day"
+      },
+      "valid": true,
+      "output": {
+        "icon": {
+          "kind": "icon",
+          "value": "File01Icon",
+          "color": "#a1a1aa"
+        },
+        "title": "Weekly review",
+        "content": null,
+        "properties": {
+          "teamIds": [
+            "00000000-0000-4000-8000-000000000001"
+          ],
+          "status": "Backlog",
+          "priority": "No priority",
+          "assignee": null,
+          "lead": null,
+          "members": [],
+          "project": null,
+          "initiatives": [],
+          "labels": [],
+          "dependencies": []
+        },
+        "subIssues": [],
+        "firstDue": "9999-12-28",
+        "interval": 1,
+        "unit": "day",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00"
       }
     }
   ],
@@ -97514,6 +98930,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "UTC",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97546,6 +98964,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "UTC",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97578,6 +98998,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "UTC",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97610,6 +99032,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97642,6 +99066,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97674,6 +99100,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "Europe/Paris",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97706,6 +99134,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "America/Los_Angeles",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97738,6 +99168,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "America/Los_Angeles",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97770,6 +99202,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "America/Los_Angeles",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97802,6 +99236,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-08",
+        "timezone": "Pacific/Kiritimati",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97834,6 +99270,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "Pacific/Kiritimati",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97866,6 +99304,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "Pacific/Kiritimati",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97898,6 +99338,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "Australia/Lord_Howe",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97930,6 +99372,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "Australia/Lord_Howe",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97962,6 +99406,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "Australia/Lord_Howe",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -97994,6 +99440,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "ACT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98026,6 +99474,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "ACT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98058,6 +99508,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "ACT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98090,6 +99542,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "AET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98122,6 +99576,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "AET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98154,6 +99610,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "AET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98186,6 +99644,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "AGT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98218,6 +99678,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "AGT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98250,6 +99712,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "AGT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98282,6 +99746,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "ART",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98314,6 +99780,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "ART",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98346,6 +99814,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "ART",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98378,6 +99848,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "AST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98410,6 +99882,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "AST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98442,6 +99916,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "AST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98474,6 +99950,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "BET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98506,6 +99984,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "BET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98538,6 +100018,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "BET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98570,6 +100052,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "BST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98602,6 +100086,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "BST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98634,6 +100120,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "BST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98666,6 +100154,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "CAT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98698,6 +100188,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "CAT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98730,6 +100222,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "CAT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98762,6 +100256,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "CNT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98794,6 +100290,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "CNT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98826,6 +100324,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "CNT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98858,6 +100358,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "CST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98890,6 +100392,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "CST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98922,6 +100426,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "CST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98954,6 +100460,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "CTT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -98986,6 +100494,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "CTT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99018,6 +100528,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "CTT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99050,6 +100562,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "EAT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99082,6 +100596,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "EAT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99114,6 +100630,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "EAT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99146,6 +100664,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "ECT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99178,6 +100698,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "ECT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99210,6 +100732,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "ECT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99242,6 +100766,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "EST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99274,6 +100800,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "EST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99306,6 +100834,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "EST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99338,6 +100868,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "HST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99370,6 +100902,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "HST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99402,6 +100936,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "HST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99434,6 +100970,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "IET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99466,6 +101004,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "IET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99498,6 +101038,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "IET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99530,6 +101072,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "IST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99562,6 +101106,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "IST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99594,6 +101140,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "IST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99626,6 +101174,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "JST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99658,6 +101208,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "JST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99690,6 +101242,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "JST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99722,6 +101276,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-08",
+        "timezone": "MIT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99754,6 +101310,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "MIT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99786,6 +101344,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "MIT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99818,6 +101378,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "MST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99850,6 +101412,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "MST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99882,6 +101446,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "MST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99914,6 +101480,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "NET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99946,6 +101514,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "NET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -99978,6 +101548,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "NET",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100010,6 +101582,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-08",
+        "timezone": "NST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100042,6 +101616,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "NST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100074,6 +101650,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "NST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100106,6 +101684,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "PLT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100138,6 +101718,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "PLT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100170,6 +101752,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "PLT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100202,6 +101786,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "PNT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100234,6 +101820,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "PNT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100266,6 +101854,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "PNT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100298,6 +101888,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "PRT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100330,6 +101922,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "PRT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100362,6 +101956,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "PRT",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100394,6 +101990,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "PST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100426,6 +102024,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-04",
+        "timezone": "PST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100458,6 +102058,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-05",
+        "timezone": "PST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100490,6 +102092,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "SST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100522,6 +102126,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "SST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100554,6 +102160,8 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "SST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100586,6 +102194,8 @@
         },
         "subIssues": [],
         "firstDue": "2027-01-07",
+        "timezone": "VST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100618,6 +102228,8 @@
         },
         "subIssues": [],
         "firstDue": "2026-04-05",
+        "timezone": "VST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
@@ -100650,11 +102262,2669 @@
         },
         "subIssues": [],
         "firstDue": "2028-03-06",
+        "timezone": "VST",
+        "generationTime": "09:00",
         "interval": 1,
         "unit": "week"
       }
     }
   ],
+  "calendar": {
+    "dates": [
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 0,
+        "expected": "2026-01-31"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 1,
+        "expected": "2026-02-28"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 2,
+        "expected": "2026-03-31"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 3,
+        "expected": "2026-04-30"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 4,
+        "expected": "2026-05-31"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 12,
+        "expected": "2027-01-31"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 48,
+        "expected": "2030-01-31"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 0,
+        "expected": "2024-02-29"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 1,
+        "expected": "2025-02-28"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 2,
+        "expected": "2026-02-28"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 3,
+        "expected": "2027-02-28"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 4,
+        "expected": "2028-02-29"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 12,
+        "expected": "2036-02-29"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 48,
+        "expected": "2072-02-29"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 0,
+        "expected": "2026-03-22"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 1,
+        "expected": "2026-03-23"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 2,
+        "expected": "2026-03-24"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 3,
+        "expected": "2026-03-25"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 4,
+        "expected": "2026-03-26"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 12,
+        "expected": "2026-04-03"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 48,
+        "expected": "2026-05-09"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 0,
+        "expected": "2026-01-01"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 1,
+        "expected": "2026-01-15"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 2,
+        "expected": "2026-01-29"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 3,
+        "expected": "2026-02-12"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 4,
+        "expected": "2026-02-26"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 12,
+        "expected": "2026-06-18"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 48,
+        "expected": "2027-11-04"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 0,
+        "expected": "2011-12-27"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 1,
+        "expected": "2011-12-28"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 2,
+        "expected": "2011-12-29"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 3,
+        "expected": "2011-12-30"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 4,
+        "expected": "2011-12-31"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 12,
+        "expected": "2012-01-08"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 48,
+        "expected": "2012-02-13"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 0,
+        "expected": "2026-10-20"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 1,
+        "expected": "2026-10-21"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 2,
+        "expected": "2026-10-22"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 3,
+        "expected": "2026-10-23"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 4,
+        "expected": "2026-10-24"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 12,
+        "expected": "2026-11-01"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 48,
+        "expected": "2026-12-07"
+      }
+    ],
+    "indexes": [
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-01-02",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-01-08",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-01-15",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-01-31",
+        "expected": 0
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-02-28",
+        "expected": 1
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-03-28",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-03-29",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-03-31",
+        "expected": 2
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2028-02-29",
+        "expected": 25
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2011-12-30",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2011-12-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2026-01-02",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2026-01-08",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2026-01-15",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2026-01-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2026-02-28",
+        "expected": 2
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2026-03-28",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2026-03-29",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2026-03-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2028-02-29",
+        "expected": 4
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2011-12-30",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "date": "2011-12-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-01-02",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-01-08",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-01-15",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-01-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-02-28",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-03-28",
+        "expected": 6
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-03-29",
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2026-03-31",
+        "expected": 9
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2028-02-29",
+        "expected": 709
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2011-12-30",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "date": "2011-12-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2026-01-02",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2026-01-08",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2026-01-15",
+        "expected": 1
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2026-01-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2026-02-28",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2026-03-28",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2026-03-29",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2026-03-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2028-02-29",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2011-12-30",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "date": "2011-12-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2026-01-02",
+        "expected": 5120
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2026-01-08",
+        "expected": 5126
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2026-01-15",
+        "expected": 5133
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2026-01-31",
+        "expected": 5149
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2026-02-28",
+        "expected": 5177
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2026-03-28",
+        "expected": 5205
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2026-03-29",
+        "expected": 5206
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2026-03-31",
+        "expected": 5208
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2028-02-29",
+        "expected": 5908
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2011-12-30",
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "date": "2011-12-31",
+        "expected": 4
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2026-01-02",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2026-01-08",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2026-01-15",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2026-01-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2026-02-28",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2026-03-28",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2026-03-29",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2026-03-31",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2028-02-29",
+        "expected": 497
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2011-12-30",
+        "expected": null
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "date": "2011-12-31",
+        "expected": null
+      }
+    ],
+    "instants": [
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 0,
+        "expected": "2026-01-31T01:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 1,
+        "expected": "2026-02-28T01:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 2,
+        "expected": "2026-03-31T00:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 5,
+        "expected": "2026-06-30T00:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 13,
+        "expected": "2027-02-28T01:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 0,
+        "expected": "2024-02-29T09:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 1,
+        "expected": "2025-02-28T09:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 2,
+        "expected": "2026-02-28T09:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 5,
+        "expected": "2029-02-28T09:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "index": 13,
+        "expected": "2037-02-28T09:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 0,
+        "expected": "2026-03-22T01:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 1,
+        "expected": "2026-03-23T01:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 2,
+        "expected": "2026-03-24T01:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 5,
+        "expected": "2026-03-27T01:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "index": 13,
+        "expected": "2026-04-04T00:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 0,
+        "expected": "2025-12-31T15:15:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 1,
+        "expected": "2026-01-14T15:15:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 2,
+        "expected": "2026-01-28T15:15:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 5,
+        "expected": "2026-03-11T15:15:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "index": 13,
+        "expected": "2026-07-01T15:45:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 0,
+        "expected": "2011-12-27T19:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 1,
+        "expected": "2011-12-28T19:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 2,
+        "expected": "2011-12-29T19:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 5,
+        "expected": "2011-12-31T19:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "index": 13,
+        "expected": "2012-01-08T19:00:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 0,
+        "expected": "2026-10-20T08:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 1,
+        "expected": "2026-10-21T08:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 2,
+        "expected": "2026-10-22T08:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 5,
+        "expected": "2026-10-25T08:30:00.000Z"
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "index": 13,
+        "expected": "2026-11-02T09:30:00.000Z"
+      },
+      {
+        "date": "2026-03-29",
+        "time": "02:30",
+        "timezone": "Europe/Paris",
+        "expected": "2026-03-29T01:30:00.000Z"
+      },
+      {
+        "date": "2026-10-25",
+        "time": "02:30",
+        "timezone": "Europe/Paris",
+        "expected": "2026-10-25T00:30:00.000Z"
+      },
+      {
+        "date": "2026-10-04",
+        "time": "02:15",
+        "timezone": "Australia/Lord_Howe",
+        "expected": "2026-10-03T15:45:00.000Z"
+      },
+      {
+        "date": "2011-12-30",
+        "time": "09:00",
+        "timezone": "Pacific/Apia",
+        "expected": "2011-12-30T19:00:00.000Z"
+      },
+      {
+        "date": "2026-11-01",
+        "time": "01:30",
+        "timezone": "America/Los_Angeles",
+        "expected": "2026-11-01T08:30:00.000Z"
+      },
+      {
+        "date": "2026-03-08",
+        "time": "02:30",
+        "timezone": "America/Los_Angeles",
+        "expected": "2026-03-08T10:30:00.000Z"
+      },
+      {
+        "date": "2026-06-01",
+        "time": "00:00",
+        "timezone": "+05:30",
+        "expected": "2026-05-31T18:30:00.000Z"
+      },
+      {
+        "date": "2026-06-01",
+        "time": "23:59",
+        "timezone": "Asia/Calcutta",
+        "expected": "2026-06-01T18:29:00.000Z"
+      }
+    ],
+    "next": [
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 0,
+        "expected": 2
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 1,
+        "expected": 2
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 3,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 0,
+        "expected": 2
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 1,
+        "expected": 2
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 3,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 0,
+        "expected": 9
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 1,
+        "expected": 9
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 3,
+        "expected": 9
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 0,
+        "expected": 10
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 1,
+        "expected": 10
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 3,
+        "expected": 10
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 0,
+        "expected": 48
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 1,
+        "expected": 48
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-31",
+          "unit": "month",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 3,
+        "expected": 48
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 0,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 1,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 3,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 0,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 1,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 3,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 0,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 1,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 3,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 0,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 1,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 3,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 0,
+        "expected": 6
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 1,
+        "expected": 6
+      },
+      {
+        "schedule": {
+          "firstDue": "2024-02-29",
+          "unit": "year",
+          "interval": 1,
+          "timezone": "UTC",
+          "generationTime": "09:00"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 3,
+        "expected": 6
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 0,
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 1,
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 3,
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 0,
+        "expected": 8
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 1,
+        "expected": 8
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 3,
+        "expected": 8
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 0,
+        "expected": 218
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 1,
+        "expected": 218
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 3,
+        "expected": 218
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 0,
+        "expected": 225
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 1,
+        "expected": 225
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 3,
+        "expected": 225
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 0,
+        "expected": 1382
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 1,
+        "expected": 1382
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-03-22",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Europe/Paris",
+          "generationTime": "02:30"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 3,
+        "expected": 1382
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 0,
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 1,
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 3,
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 0,
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 1,
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 3,
+        "expected": 7
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 0,
+        "expected": 22
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 1,
+        "expected": 22
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 3,
+        "expected": 22
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 0,
+        "expected": 22
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 1,
+        "expected": 22
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 3,
+        "expected": 22
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 0,
+        "expected": 105
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 1,
+        "expected": 105
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-01-01",
+          "unit": "week",
+          "interval": 2,
+          "timezone": "Australia/Lord_Howe",
+          "generationTime": "02:15"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 3,
+        "expected": 105
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 0,
+        "expected": 5207
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 1,
+        "expected": 5207
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 3,
+        "expected": 5207
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 0,
+        "expected": 5207
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 1,
+        "expected": 5207
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 3,
+        "expected": 5207
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 0,
+        "expected": 5417
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 1,
+        "expected": 5417
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 3,
+        "expected": 5417
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 0,
+        "expected": 5424
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 1,
+        "expected": 5424
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 3,
+        "expected": 5424
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 0,
+        "expected": 6581
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 1,
+        "expected": 6581
+      },
+      {
+        "schedule": {
+          "firstDue": "2011-12-27",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "Pacific/Apia",
+          "generationTime": "09:00"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 3,
+        "expected": 6581
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 0,
+        "expected": 0
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 1,
+        "expected": 1
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-03-29T01:29:59Z",
+        "minimum": 3,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 0,
+        "expected": 0
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 1,
+        "expected": 1
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-03-29T01:30:00Z",
+        "minimum": 3,
+        "expected": 3
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 0,
+        "expected": 5
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 1,
+        "expected": 5
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-10-25T00:30:00Z",
+        "minimum": 3,
+        "expected": 5
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 0,
+        "expected": 13
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 1,
+        "expected": 13
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2026-11-01T09:00:00Z",
+        "minimum": 3,
+        "expected": 13
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 0,
+        "expected": 1170
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 1,
+        "expected": 1170
+      },
+      {
+        "schedule": {
+          "firstDue": "2026-10-20",
+          "unit": "day",
+          "interval": 1,
+          "timezone": "America/Los_Angeles",
+          "generationTime": "01:30"
+        },
+        "now": "2030-01-01T10:00:00Z",
+        "minimum": 3,
+        "expected": 1170
+      }
+    ]
+  },
   "sizeBase": {
     "name": " Bug report ",
     "kind": "issue",

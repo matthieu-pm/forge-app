@@ -3,6 +3,7 @@
 //! completion. Unknown commit/publication outcomes are never reported as aborted.
 
 use crate::StoreError;
+use forge_core::features::{FeatureMode, FeatureRollouts, InvalidFeatureRollouts, ProductFeature};
 use forge_core::journal::{
     DeletionJournalBackend, EventBatches, JournalError, JournalSource, RecoveryEvent,
 };
@@ -19,6 +20,7 @@ pub struct Database {
     journal: Option<Arc<dyn DeletionJournalBackend>>,
     store_id: String,
     sla_gate: Option<Arc<SlaGate>>,
+    rollouts: Option<Arc<FeatureRollouts>>,
 }
 type SlaGate = dyn Fn(&str) -> (bool, String) + Send + Sync;
 
@@ -29,6 +31,7 @@ impl Database {
             journal: None,
             store_id: String::new(),
             sla_gate: None,
+            rollouts: None,
         }
     }
     pub fn with_journal(
@@ -41,6 +44,7 @@ impl Database {
             journal: Some(journal),
             store_id,
             sla_gate: None,
+            rollouts: None,
         }
     }
     pub fn pool(&self) -> &PgPool {
@@ -51,6 +55,35 @@ impl Database {
     pub fn with_sla_gate(mut self, gate: Arc<SlaGate>) -> Self {
         self.sla_gate = Some(gate);
         self
+    }
+    /// Explicit rollout configuration for feature-gated background work and
+    /// writes. Defaults to reading `FORGE_FEATURE_ROLLOUTS` on every check.
+    pub fn with_feature_rollouts(mut self, rollouts: FeatureRollouts) -> Self {
+        self.rollouts = Some(Arc::new(rollouts));
+        self
+    }
+    fn with_rollouts<T>(
+        &self,
+        read: impl FnOnce(&FeatureRollouts) -> T,
+    ) -> Result<T, InvalidFeatureRollouts> {
+        match &self.rollouts {
+            Some(rollouts) => Ok(read(rollouts)),
+            None => {
+                let raw = std::env::var("FORGE_FEATURE_ROLLOUTS").ok();
+                Ok(read(&FeatureRollouts::parse(raw.as_deref())?))
+            }
+        }
+    }
+    /// Invalid configuration disables the feature, like the source.
+    pub(crate) fn feature_enabled(&self, feature: ProductFeature, workspace: &str) -> bool {
+        self.with_rollouts(|r| r.mode(feature, workspace, false) == FeatureMode::Enabled)
+            .unwrap_or(false)
+    }
+    pub(crate) fn feature_workspaces(
+        &self,
+        feature: ProductFeature,
+    ) -> Result<Vec<String>, InvalidFeatureRollouts> {
+        self.with_rollouts(|r| r.enabled_workspaces(feature))
     }
     pub(crate) fn sla_gate(&self, workspace: &str) -> (bool, String) {
         self.sla_gate.as_ref().map_or_else(

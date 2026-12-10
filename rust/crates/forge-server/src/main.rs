@@ -71,6 +71,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::env::var("FORGE_SLA_JOBS_ENABLED").as_deref() == Ok("true"),
                 std::env::var("CRON_SECRET").unwrap_or_default(),
             )
+            .with_cycle_rollover(
+                std::env::var("FORGE_CYCLE_ROLLOVER_JOBS_ENABLED").as_deref() == Ok("true"),
+                std::env::var("CRON_SECRET").unwrap_or_default(),
+            )
+            .with_inbox_delivery(
+                std::env::var("FORGE_INBOX_DELIVERY_ENABLED").as_deref() == Ok("true"),
+                std::env::var("FORGE_INBOX_DELIVERY_SECRET").unwrap_or_default(),
+            )
             .with_operations(forge_server::operations::Settings::new(environment));
         let state = if let Some(client) =
             forge_server::oauth_provider::ChatGptClient::from_environment()
