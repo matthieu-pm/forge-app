@@ -530,8 +530,36 @@
     {
       "idx": 75,
       "version": "7",
+      "when": 1793902328449,
+      "tag": "0075_shared_inbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1793911299139,
+      "tag": "0076_recurring_issue_occurrences",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1793911299140,
+      "tag": "0077_recurring_skip_calendar",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1793912158656,
+      "tag": "0078_cycle_rollover",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
       "when": 1794355200000,
-      "tag": "0075_agent_auto_connection_preference",
+      "tag": "0079_agent_auto_connection_preference",
       "breakpoints": true
     }
   ]

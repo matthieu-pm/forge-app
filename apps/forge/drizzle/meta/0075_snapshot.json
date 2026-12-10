@@ -1,5 +1,5 @@
 {
-  "id": "9a5e3bd0-1a86-4eae-ac1e-fc05ee512c14",
+  "id": "1903303e-4c5d-41dd-a3d4-af9cb5d86171",
   "prevId": "83721a64-974c-4d5c-8869-8334ac1b4f5e",
   "version": "7",
   "dialect": "postgresql",
@@ -2641,7 +2641,7 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
-          "default": "now()"
+          "default": "clock_timestamp()"
         }
       },
       "indexes": {
@@ -4918,7 +4918,7 @@
         },
         "thread_model_preferences_selection_check": {
           "name": "thread_model_preferences_selection_check",
-          "value": "(\"thread_model_preferences\".\"mode\" = 'auto' and \"thread_model_preferences\".\"selected_model_id\" is null) or (\"thread_model_preferences\".\"mode\" = 'manual' and \"thread_model_preferences\".\"selected_connection_id\" is not null and \"thread_model_preferences\".\"selected_model_id\" is not null)"
+          "value": "(\"thread_model_preferences\".\"mode\" = 'auto' and \"thread_model_preferences\".\"selected_connection_id\" is null and \"thread_model_preferences\".\"selected_model_id\" is null) or (\"thread_model_preferences\".\"mode\" = 'manual' and \"thread_model_preferences\".\"selected_connection_id\" is not null and \"thread_model_preferences\".\"selected_model_id\" is not null)"
         },
         "thread_model_preferences_effort_check": {
           "name": "thread_model_preferences_effort_check",
@@ -12754,6 +12754,273 @@
           ],
           "columnsTo": [
             "workspace_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.inbox_activation": {
+      "name": "inbox_activation",
+      "schema": "",
+      "columns": {
+        "consumer": {
+          "name": "consumer",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "activated_at": {
+          "name": "activated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.inbox_activity": {
+      "name": "inbox_activity",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issue_id": {
+          "name": "issue_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command_id": {
+          "name": "command_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery_revision": {
+          "name": "delivery_revision",
+          "type": "bigserial",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "inbox_activity_recipient_order": {
+          "name": "inbox_activity_recipient_order",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "command_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "inbox_activity_workspace_id_organization_id_fk": {
+          "name": "inbox_activity_workspace_id_organization_id_fk",
+          "tableFrom": "inbox_activity",
+          "tableTo": "organization",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "inbox_activity_user_id_user_id_fk": {
+          "name": "inbox_activity_user_id_user_id_fk",
+          "tableFrom": "inbox_activity",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "inbox_activity_event_id_command_outbox_events_id_fk": {
+          "name": "inbox_activity_event_id_command_outbox_events_id_fk",
+          "tableFrom": "inbox_activity",
+          "tableTo": "command_outbox_events",
+          "columnsFrom": [
+            "event_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "inbox_activity_workspace_id_issue_id_issues_workspace_id_id_fk": {
+          "name": "inbox_activity_workspace_id_issue_id_issues_workspace_id_id_fk",
+          "tableFrom": "inbox_activity",
+          "tableTo": "issues",
+          "columnsFrom": [
+            "workspace_id",
+            "issue_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "inbox_activity_workspace_id_command_id_command_receipts_workspace_id_id_fk": {
+          "name": "inbox_activity_workspace_id_command_id_command_receipts_workspace_id_id_fk",
+          "tableFrom": "inbox_activity",
+          "tableTo": "command_receipts",
+          "columnsFrom": [
+            "workspace_id",
+            "command_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "inbox_activity_workspace_id_user_id_issue_id_command_id_pk": {
+          "name": "inbox_activity_workspace_id_user_id_issue_id_command_id_pk",
+          "columns": [
+            "workspace_id",
+            "user_id",
+            "issue_id",
+            "command_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "inbox_activity_kind": {
+          "name": "inbox_activity_kind",
+          "value": "\"inbox_activity\".\"kind\" IN ('assignment','mention','comment','reply','status','update','reaction')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.inbox_deliveries": {
+      "name": "inbox_deliveries",
+      "schema": "",
+      "columns": {
+        "event_id": {
+          "name": "event_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "recipient_ids": {
+          "name": "recipient_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "next_recipient": {
+          "name": "next_recipient",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "complete": {
+          "name": "complete",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "delivered_at": {
+          "name": "delivered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "inbox_deliveries_event_id_command_outbox_events_id_fk": {
+          "name": "inbox_deliveries_event_id_command_outbox_events_id_fk",
+          "tableFrom": "inbox_deliveries",
+          "tableTo": "command_outbox_events",
+          "columnsFrom": [
+            "event_id"
+          ],
+          "columnsTo": [
             "id"
           ],
           "onDelete": "cascade",

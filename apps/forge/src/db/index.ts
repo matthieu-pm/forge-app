@@ -10,6 +10,8 @@ import * as authSchema from "./auth-schema"
 import * as jobsSchema from "./jobs-schema"
 import * as slaSchema from "./sla-schema"
 import * as resourceSchema from "./resources-schema"
+import * as recurringSchema from "./recurring-schema"
+import * as inboxSchema from "./inbox-schema"
 
 assertStagingEnvironment(process.env, "web")
 
@@ -36,6 +38,7 @@ if (deletionJournal)
 export const databaseClient = client
 
 export const schema = {
+  ...recurringSchema,
   ...appSchema,
   ...jobsSchema,
   ...slaSchema,
@@ -43,6 +46,7 @@ export const schema = {
   ...planningSchema,
   ...authSchema,
   ...resourceSchema,
+  ...inboxSchema,
 }
 
 export const db = drizzle(client, { schema })
@@ -61,3 +65,6 @@ export * from "./loops-schema"
 
 export * from "./jobs-schema"
 export * from "./sla-schema"
+
+export * from "./recurring-schema"
+export * from "./inbox-schema"

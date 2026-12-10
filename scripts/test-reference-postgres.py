@@ -23,6 +23,12 @@ FIXTURES = (
     ("FORGE_SLA_TEST_DATABASE_URL", 56525, "for125_sla_test", "forge_reference_test", True),
     # This suite applies the journal itself and records its own checkpoints.
     ("FORGE_PREF_IMPORT_TEST_DATABASE_URL", 55444, "for144_acceptance", "forge_reference_test", False),
+    # These suites apply the ordered migration SQL themselves; FOR-69 also
+    # rehearses its own migration inside a transaction before committing it.
+    ("FORGE_OUTBOX_TEST_DATABASE_URL", 56433, "for33_outbox_test", "forge_reference_test", False),
+    ("FORGE_INBOX_TEST_DATABASE_URL", 56565, "for65_inbox_test", "forge_reference_test", False),
+    ("FORGE_RECURRING_TEST_DATABASE_URL", 56468, "for68_recurring_test", "forge_reference_test", False),
+    ("FORGE_ROLLOVER_TEST_DATABASE_URL", 56469, "for69_cycles_test", "forge_reference_test", False),
 )
 
 
@@ -97,7 +103,7 @@ def main():
             for variable, port, name, user, migrate in FIXTURES:
                 environment[variable] = stack.enter_context(
                     fixture(temporary, environment, port, name, user, migrate))
-            print("Running every reference suite with jobs, SLA and preference-import local fixtures enabled; two Vitest workers per package.", flush=True)
+            print("Running every reference suite with jobs, SLA, preference-import, outbox, inbox, recurring and cycle-rollover local fixtures enabled; two Vitest workers per package.", flush=True)
             return subprocess.run([str(shim), "run", "test", "--force"],
                                   cwd=ROOT, env=environment).returncode
 

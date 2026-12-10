@@ -9,6 +9,28 @@ import type { JobStore, Recovery } from "./job-store"
 
 export async function jobCommand(store: JobStore, args: Array<string>) {
   const [action, id, ...rest] = args
+  if (action === "run-cycles" && args.length === 1) {
+    const { runCycleRollovers } = await import("../cycles/cycle-rollover")
+    const { databaseClient } = await import("@/db")
+    return runCycleRollovers(databaseClient, store)
+  }
+  if (action === "run-recurring" && args.length === 1) {
+    const { runRecurringJobs } =
+      await import("../recurring-issues/recurring-jobs.server")
+    const { databaseClient } = await import("@/db")
+    return runRecurringJobs(databaseClient, store)
+  }
+  if (
+    (action === "activate-inbox" || action === "run-inbox") &&
+    args.length === 1
+  ) {
+    const { activateInbox, runInbox } =
+      await import("../inbox/inbox-delivery.server")
+    const { databaseClient } = await import("@/db")
+    return action === "activate-inbox"
+      ? activateInbox(databaseClient)
+      : runInbox(databaseClient)
+  }
   if (action === "run-sla" && args.length === 1) {
     const { runSlaJobs } = await import("../sla/sla-jobs")
     const { databaseClient } = await import("@/db")
