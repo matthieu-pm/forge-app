@@ -30,6 +30,8 @@ mod call_acceptance;
 mod call_connection_acceptance;
 #[path = "acceptance/call_pipeline.rs"]
 mod call_pipeline_acceptance;
+#[path = "acceptance/cycle_rollover.rs"]
+mod cycle_rollover_acceptance;
 #[path = "acceptance/definitions.rs"]
 mod definition_acceptance;
 #[path = "acceptance/documents.rs"]
@@ -38,6 +40,8 @@ mod document_acceptance;
 mod file_acceptance;
 #[path = "acceptance/imports.rs"]
 mod import_acceptance;
+#[path = "acceptance/inbox.rs"]
+mod inbox_acceptance;
 #[path = "acceptance/initiatives.rs"]
 mod initiative_acceptance;
 #[path = "acceptance/invitations.rs"]
@@ -64,14 +68,20 @@ mod loop_dispatch_acceptance;
 mod loop_execution_acceptance;
 #[path = "acceptance/loop_models.rs"]
 mod loop_model_acceptance;
+#[path = "acceptance/outbox.rs"]
+mod outbox_acceptance;
 #[path = "acceptance/planning.rs"]
 mod planning_acceptance;
+#[path = "acceptance/post_baseline.rs"]
+mod post_baseline_acceptance;
 #[path = "acceptance/product_state.rs"]
 mod product_state_acceptance;
 #[path = "acceptance/profiles.rs"]
 mod profile_acceptance;
 #[path = "acceptance/projects.rs"]
 mod project_acceptance;
+#[path = "acceptance/recurring.rs"]
+mod recurring_acceptance;
 #[path = "acceptance/sla.rs"]
 mod sla_acceptance;
 #[path = "acceptance/templates.rs"]

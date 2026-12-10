@@ -111,6 +111,9 @@ pub async fn read(
     input: Value,
     recurring: bool,
 ) -> Result<Value, StoreError> {
+    if recurring {
+        return crate::recurring::load(db, actor, input).await;
+    }
     let mut tx = db.begin().await?;
     let result = read_in(&mut tx, actor, input, recurring).await?;
     tx.commit().await?;
@@ -221,6 +224,9 @@ pub async fn save(
     input: Value,
     recurring: bool,
 ) -> Result<Value, StoreError> {
+    if recurring {
+        return crate::recurring::save(db, actor, input).await;
+    }
     let input = contract::save(input, recurring).map_err(|_| StoreError::InvalidInput)?;
     let mut tx = db.begin().await?;
     let s = scope(&mut tx, actor, &input, true).await?;
@@ -272,6 +278,9 @@ pub async fn delete(
     input: Value,
     recurring: bool,
 ) -> Result<Value, StoreError> {
+    if recurring {
+        return crate::recurring::delete(db, actor, input).await;
+    }
     let input = contract::delete(input, recurring).map_err(|_| StoreError::InvalidInput)?;
     let mut tx = db.begin().await?;
     let s = scope(&mut tx, actor, &input, true).await?;

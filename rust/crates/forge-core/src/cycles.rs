@@ -18,7 +18,7 @@ pub fn timezone(v: Value) -> Result<Value> {
         .ok_or(ContractError("timezone"))
 }
 pub fn initial() -> Value {
-    json!({"enabled":false,"duration":2,"cooldown":2,"startDay":1,"futureCycles":2,"activeIssues":false,"startedIssues":true,"completedIssues":true})
+    json!({"enabled":false,"duration":2,"cooldown":2,"startDay":1,"futureCycles":2,"carryover":true,"activeIssues":false,"startedIssues":true,"completedIssues":true})
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(try_from = "Value", into = "Value")]
@@ -45,6 +45,7 @@ impl Settings {
                 "cooldown",
                 "startDay",
                 "futureCycles",
+                "carryover",
                 "activeIssues",
                 "startedIssues",
                 "completedIssues",
@@ -60,6 +61,7 @@ impl Settings {
             o.required(key, boolean)?;
         }
         o.optional("timezone", timezone)?;
+        o.optional("carryover", boolean)?;
         for (key, min, max) in [
             ("duration", 1., 8.),
             ("cooldown", 0., 4.),
