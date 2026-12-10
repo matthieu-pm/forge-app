@@ -14,10 +14,18 @@ pub struct Settings {
     pub secret: String,
 }
 pub(crate) fn authorized(request: &Request, settings: Option<&Settings>) -> bool {
+    authorized_for(request, settings, &Method::GET)
+}
+/// Constant-time bearer check for an enabled internal worker route.
+pub(crate) fn authorized_for(
+    request: &Request,
+    settings: Option<&Settings>,
+    method: &Method,
+) -> bool {
     settings.is_some_and(|s| {
         s.enabled
             && s.secret.encode_utf16().count() >= 32
-            && request.method() == Method::GET
+            && request.method() == method
             && request
                 .headers()
                 .get_all(header::AUTHORIZATION)

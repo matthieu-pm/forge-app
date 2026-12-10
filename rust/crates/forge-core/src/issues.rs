@@ -49,7 +49,7 @@ pub fn history_details(v: Value, envelope: bool) -> Result<Value> {
     let mut o = Object::new(v, keys, true)?;
     o.required("version", |v| number(v, 1.0, 1.0, true))?;
     o.default("origin", json!("command"), |v| {
-        enumeration(v, &["command", "import"])
+        enumeration(v, &["command", "import", "system"])
     })?;
     o.default("changes", json!([]), |v| {
         list(v, 0, 50, |v| {
@@ -65,7 +65,9 @@ pub fn history_details(v: Value, envelope: bool) -> Result<Value> {
             let mut o = Object::new(v, &["userId", "name", "kind"], true)?;
             o.required("userId", |v| text(v, 1, usize::MAX, false))?;
             o.required("name", |v| text(v, 0, 200, false))?;
-            o.required("kind", |v| enumeration(v, &["session", "apiKey", "agent"]))?;
+            o.required("kind", |v| {
+                enumeration(v, &["session", "apiKey", "agent", "recurring", "system"])
+            })?;
             Ok(o.finish())
         })?;
     }

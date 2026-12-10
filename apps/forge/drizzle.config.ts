@@ -24,12 +24,14 @@ export default defineConfig({
   out: "./drizzle",
   schema: [
     "./src/db/schema.ts",
+    "./src/db/recurring-schema.ts",
     "./src/db/jobs-schema.ts",
     "./src/db/sla-schema.ts",
     "./src/db/auth-schema.ts",
     "./src/db/planning-schema.ts",
     "./src/db/loops-schema.ts",
     "./src/db/resources-schema.ts",
+    "./src/db/inbox-schema.ts",
   ],
   dialect: "postgresql",
   dbCredentials: {

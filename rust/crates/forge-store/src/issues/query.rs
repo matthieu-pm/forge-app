@@ -80,6 +80,10 @@ pub async fn query(
     let normalized = json!({"search":text(input,"search").to_lowercase(),"rules":input["filters"]["rules"].as_array().unwrap().iter().map(|r|json!({"field":r["field"],"operator":r["operator"],"expected":forge_core::text::trim(text(r,"value")).to_lowercase()})).collect::<Vec<_>>()});
     let sql = include_str!("query.sql")
         .replace("{{team}}", &policy::readable_team(&actor, "i.team_id"))
+        .replace(
+            "{{cycle_team}}",
+            &policy::readable_team(&actor, "c.team_id"),
+        )
         .replace("{{parent}}", &policy::readable_issue(&actor, "i.parent_id"))
         .replace(
             "{{project}}",

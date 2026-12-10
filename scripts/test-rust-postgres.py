@@ -107,6 +107,14 @@ def main():
             if calls_setup.returncode:
                 print(calls_setup.stderr, file=sys.stderr)
                 return calls_setup.returncode
+            # Outbox scheduling, inbox delivery, recurring dispatch and cycle
+            # rollover scan every workspace; keep them off the shared queue.
+            subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_post_baseline"], check=True, capture_output=True)
+            post_baseline_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_post_baseline"
+            post_baseline_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", post_baseline_connection], input="\n".join(statements), text=True, capture_output=True)
+            if post_baseline_setup.returncode:
+                print(post_baseline_setup.stderr, file=sys.stderr)
+                return post_baseline_setup.returncode
             # Keep its journal tests independent of the reference app's schema.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_runtime"], check=True, capture_output=True)
             runtime_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_runtime"
@@ -144,6 +152,7 @@ def main():
             environment["FORGE_RUST_HEALTH_TEST_DATABASE_URL"] = health_connection
             environment["FORGE_RUST_LOOPS_TEST_DATABASE_URL"] = loops_connection
             environment["FORGE_RUST_CALLS_TEST_DATABASE_URL"] = calls_connection
+            environment["FORGE_RUST_POST_BASELINE_TEST_DATABASE_URL"] = post_baseline_connection
             return subprocess.run(["cargo", "test", "--workspace", "--locked", "--no-fail-fast"], cwd=ROOT, env=environment).returncode
         finally:
             if started:

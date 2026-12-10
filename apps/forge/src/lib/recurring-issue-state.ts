@@ -5,17 +5,22 @@ import { saveRecurringIssueSchema } from "./recurring-issue-contract"
 import {
   serverCall,
   rustCommand,
+  rustRequest,
   type CallData,
   type CallResult,
 } from "@/lib/server-transport/transport"
 
 const dependencies = createServerOnlyFn(async () => {
-  const [{ getRequest }, { requireSessionActor }, application] =
-    await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/adapters/auth/session-actor.server"),
-      import("@/application/recurring-issues/recurring-issues.server"),
-    ])
+  const [
+    { getRequest, setResponseHeader },
+    { requireSessionActor },
+    application,
+  ] = await Promise.all([
+    import("@tanstack/react-start/server"),
+    import("@/adapters/auth/session-actor.server"),
+    import("@/application/recurring-issues/recurring-issues.server"),
+  ])
+  setResponseHeader("Cache-Control", "private, no-store")
   const actor = await requireSessionActor(getRequest())
   const { requireFeatureWrite } =
     await import("@/application/features/features.server")
@@ -33,10 +38,35 @@ export const loadRecurringIssues = serverCall(
   loadRecurringIssuesOnRust
 )
 const saveRecurringIssueOnStart = createServerFn({ method: "POST" })
-  .validator(saveRecurringIssueSchema)
+  .validator(
+    saveRecurringIssueSchema.extend({
+      workspaceId: z.string().min(1),
+      sessionId: z.string().min(1),
+    })
+  )
   .handler(async ({ data }) => {
     const { actor, application } = await dependencies()
-    return application.saveRecurringIssue(actor, data)
+    if (
+      actor.workspaceId !== data.workspaceId ||
+      actor.authentication.kind !== "session" ||
+      actor.authentication.sessionId !== data.sessionId
+    )
+      throw new Error(
+        "The active session changed. Reload before saving the recurring issue."
+      )
+    const { workspaceId: _workspaceId, sessionId: _sessionId, ...input } = data
+    try {
+      return {
+        ok: true as const,
+        ...(await application.saveRecurringIssue(actor, input)),
+      }
+    } catch (error) {
+      const { TemplateValidationError } =
+        await import("@/application/templates/template-forms")
+      if (error instanceof TemplateValidationError)
+        return { ok: false as const, message: error.message }
+      throw error
+    }
   })
 export const saveRecurringIssue = serverCall(
   saveRecurringIssueOnStart,
@@ -71,7 +101,9 @@ async function saveRecurringIssueOnRust({
 }: {
   data: CallData<typeof saveRecurringIssueOnStart>
 }): Promise<CallResult<typeof saveRecurringIssueOnStart>> {
-  return rustCommand("/api/workspace/recurring-issues/save", data)
+  return rustRequest("POST", "/api/workspace/recurring-issues/save", {
+    body: data,
+  })
 }
 
 async function deleteRecurringIssueOnRust({

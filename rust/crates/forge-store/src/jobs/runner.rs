@@ -6,6 +6,9 @@ use serde_json::json;
 pub enum RunError {
     #[error("Job deferred")]
     Deferred,
+    /// Deferred by an explicit delay in milliseconds (at most one hour).
+    #[error("Job deferred")]
+    DeferredFor(u32),
     #[error(transparent)]
     Failed(#[from] Error),
 }
@@ -57,7 +60,16 @@ pub async fn run_observed(
             );
             "completed".to_owned()
         }
-        Err(RunError::Deferred) => match store.defer(&lease).await {
+        Err(error @ (RunError::Deferred | RunError::DeferredFor(_))) => match store
+            .defer_for(
+                &lease,
+                match error {
+                    RunError::DeferredFor(delay) => delay,
+                    _ => 60_000,
+                },
+            )
+            .await
+        {
             Ok(()) => "deferred".into(),
             Err(e) if e.code == Code::LeaseLost => "lost".into(),
             Err(e) => return Err(e),

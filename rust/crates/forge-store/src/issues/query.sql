@@ -41,7 +41,9 @@ WITH RECURSIVE authorized AS MATERIALIZED (
     AND i.created_at <= $5::text::timestamptz
     AND (NOT ($4 ? 'teamIds') OR i.team_id IN (SELECT value::uuid FROM jsonb_array_elements_text($4->'teamIds')))
     AND (NOT ($4 ? 'project') OR coalesce(CASE WHEN {{project}} THEN i.project_id::text END,'')=$4->>'project')
-    AND (NOT ($4 ? 'cycle') OR EXISTS(SELECT 1 FROM issue_cycles c WHERE c.id=i.cycle_id AND (c.id::text=$4->>'cycle' OR c.start_date=$4->>'cycle')))
+    AND (NOT ($4 ? 'cycle') OR EXISTS(SELECT 1 FROM issue_cycles c WHERE c.workspace_id=$1 AND {{cycle_team}} AND (c.id::text=$4->>'cycle' OR c.start_date=$4->>'cycle') AND (
+      (NOT EXISTS(SELECT 1 FROM cycle_closures x WHERE x.cycle_id=c.id) AND c.id=i.cycle_id)
+      OR EXISTS(SELECT 1 FROM cycle_membership_history h WHERE h.cycle_id=c.id AND h.issue_id=i.id AND h.workspace_id=$1))))
     AND (NOT ($4 ? 'milestone') OR coalesce(i.properties->>'milestone','') IN
       (SELECT value FROM jsonb_array_elements_text(CASE WHEN $4->'milestone'='[]'::jsonb THEN '[""]'::jsonb ELSE $4->'milestone' END)))
     AND (NOT ($4 ? 'triage') OR CASE WHEN ($4->>'triage')::boolean

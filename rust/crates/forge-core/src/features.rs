@@ -18,6 +18,7 @@ pub enum ProductFeature {
     Sla,
     TeamAgents,
     AgentGuidance,
+    CycleRollover,
     RecurringIssues,
     ScheduledUpdates,
     ThreadSummaries,
@@ -52,7 +53,11 @@ impl ProductFeature {
     fn ceiling(self) -> FeatureMode {
         match self {
             Self::Signals | Self::Reviews => FeatureMode::Preview,
-            Self::Billing | Self::PersonalPreferenceImport | Self::Sla => FeatureMode::Enabled,
+            Self::Billing
+            | Self::PersonalPreferenceImport
+            | Self::Sla
+            | Self::CycleRollover
+            | Self::RecurringIssues => FeatureMode::Enabled,
             _ => FeatureMode::Disabled,
         }
     }
@@ -95,6 +100,15 @@ impl FeatureRollouts {
             }
         }
         Ok(Self(entries))
+    }
+
+    /// Workspaces explicitly rolled out at `enabled` for this feature.
+    pub fn enabled_workspaces(&self, feature: ProductFeature) -> Vec<String> {
+        self.0
+            .get(&feature)
+            .filter(|rollout| rollout.mode == FeatureMode::Enabled)
+            .map(|rollout| rollout.workspace_ids.clone())
+            .unwrap_or_default()
     }
 
     pub fn mode(

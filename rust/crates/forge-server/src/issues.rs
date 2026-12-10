@@ -59,6 +59,9 @@ impl From<StoreError> for IssueHttpError {
                 Some(*message)
             }
             StoreError::Database(sqlx::Error::Database(e)) => match e.constraint() {
+                Some("issues_cycle_closed") => {
+                    Some("This cycle is closed. Choose a current or upcoming cycle.")
+                }
                 Some("issues_allowed_transition") => {
                     Some("This status transition is not allowed by the team workflow.")
                 }
