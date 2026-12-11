@@ -30,5 +30,6 @@ jsonschema = { version = "=0.63.2", default-features = false }
 
 [dev-dependencies]
 tower.workspace = true
+hex.workspace = true
 http-body-util.workspace = true
 tokio = { workspace = true, features = ["process", "test-util"] }

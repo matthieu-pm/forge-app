@@ -81,7 +81,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_inbox_delivery(
                 std::env::var("FORGE_INBOX_DELIVERY_ENABLED").as_deref() == Ok("true"),
                 std::env::var("FORGE_INBOX_DELIVERY_SECRET").unwrap_or_default(),
-            );
+            )
+            .with_operations(forge_server::operations::Settings::new(environment));
         let state = if let Some(client) =
             forge_server::oauth_provider::ChatGptClient::from_environment()
                 .map_err(|_| "OAuth configuration is invalid.")?
@@ -92,7 +93,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         (state, hosted)
     } else {
-        (AppState::default(), None)
+        let operations = forge_server::operations::Settings::new(std::env::vars().collect());
+        (AppState::default().with_operations(operations), None)
     };
     let state = match forge_server::spa::Assets::from_environment()? {
         Some(assets) => state.with_spa(assets),

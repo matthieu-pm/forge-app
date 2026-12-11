@@ -12,6 +12,7 @@ pub mod host;
 pub mod http;
 pub mod journal;
 pub mod model;
+pub mod operations;
 pub mod sandbox;
 mod subagent;
 pub mod tools;

@@ -1,6 +1,6 @@
 import {
   serverCall,
-  rustRequest,
+  rustCommand,
   type CallData,
   type CallResult,
 } from "@/lib/server-transport/transport"
@@ -14,5 +14,5 @@ async function loadSharedInboxOnRust({
 }: {
   data: CallData<typeof Start.loadSharedInboxOnStart>
 }): Promise<CallResult<typeof Start.loadSharedInboxOnStart>> {
-  return rustRequest("POST", "/api/workspace/inbox", { body: data })
+  return rustCommand("/api/workspace/inbox", data)
 }

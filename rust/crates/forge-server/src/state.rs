@@ -163,6 +163,7 @@ pub struct AppState {
     pub(crate) dns: Option<Arc<dyn forge_store::security::TxtResolver>>,
     pub(crate) public_api: Option<bool>,
     pub(crate) spa: Option<Arc<crate::spa::Assets>>,
+    pub(crate) operations: Option<Arc<crate::operations::Settings>>,
 }
 
 impl AppState {
@@ -244,6 +245,7 @@ impl AppState {
             oauth: None,
             dns: None,
             public_api: None,
+            operations: None,
             files: None,
             issue_retention: None,
             sla_scheduler: None,
@@ -288,6 +290,10 @@ impl AppState {
     }
     pub fn with_dns(mut self, resolver: Arc<dyn forge_store::security::TxtResolver>) -> Self {
         self.dns = Some(resolver);
+        self
+    }
+    pub fn with_operations(mut self, settings: crate::operations::Settings) -> Self {
+        self.operations = Some(Arc::new(settings));
         self
     }
     pub fn with_public_api(mut self, enabled: bool) -> Self {

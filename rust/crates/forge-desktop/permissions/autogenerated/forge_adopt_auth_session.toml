@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forge-adopt-auth-session"
+description = "Enables the forge_adopt_auth_session command without any pre-configured scope."
+commands.allow = ["forge_adopt_auth_session"]
+
+[[permission]]
+identifier = "deny-forge-adopt-auth-session"
+description = "Denies the forge_adopt_auth_session command without any pre-configured scope."
+commands.deny = ["forge_adopt_auth_session"]

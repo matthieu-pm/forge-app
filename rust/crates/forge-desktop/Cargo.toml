@@ -1,0 +1,43 @@
+[package]
+name = "forge-desktop"
+description = "Forge macOS host: Tauri implementation of the ForgeHost desktop bridge"
+default-run = "forge-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "forge_desktop"
+path = "src/lib.rs"
+
+[[bin]]
+name = "forge-desktop"
+path = "src/main.rs"
+
+[features]
+# The Tauri CLI enables this for packaged builds; it selects the approved HTTPS
+# application origin instead of the development server.
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+url.workspace = true
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api"] }
+tauri-plugin-clipboard-manager = "2"
+tauri-plugin-opener = "2"
+async-trait.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+mac-notification-sys = "0.6"
+
+[dev-dependencies]
+tauri = { version = "2", features = ["macos-private-api", "test"] }

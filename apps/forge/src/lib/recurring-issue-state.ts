@@ -1,7 +1,6 @@
 import {
   serverCall,
   rustCommand,
-  rustRequest,
   type CallData,
   type CallResult,
 } from "@/lib/server-transport/transport"
@@ -29,9 +28,7 @@ async function saveRecurringIssueOnRust({
 }: {
   data: CallData<typeof Start.saveRecurringIssueOnStart>
 }): Promise<CallResult<typeof Start.saveRecurringIssueOnStart>> {
-  return rustRequest("POST", "/api/workspace/recurring-issues/save", {
-    body: data,
-  })
+  return rustCommand("/api/workspace/recurring-issues/save", data)
 }
 
 async function deleteRecurringIssueOnRust({
