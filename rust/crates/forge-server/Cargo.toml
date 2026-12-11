@@ -15,6 +15,7 @@ forge-core = { path = "../forge-core" }
 forge-identity = { path = "../forge-identity" }
 forge-store = { path = "../forge-store" }
 forge-recovery = { path = "../forge-recovery" }
+forge-agent-runtime = { path = "../forge-agent-runtime" }
 serde.workspace = true
 sqlx.workspace = true
 url.workspace = true
@@ -40,5 +41,4 @@ html5ever = "0.39.0"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["process"] }
-forge-agent-runtime = { path = "../forge-agent-runtime" }
 tower.workspace = true
