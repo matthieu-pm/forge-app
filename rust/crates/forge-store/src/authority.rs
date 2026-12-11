@@ -273,6 +273,9 @@ pub async fn current_actor(
         Authentication::Loop { run_id, .. } => {
             return crate::loops::current_loop_actor(connection, actor, run_id).await;
         }
+        Authentication::Recurring { schedule_id } => {
+            return crate::recurring::current_actor(connection, actor, schedule_id).await;
+        }
     }
     if current.loop_scope.is_some() {
         return Err(StoreError::Forbidden);

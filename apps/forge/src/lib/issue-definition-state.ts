@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
 import { definitionCommandSchema } from "./issue-definition-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadIssueDefinitions = createServerFn({ method: "GET" }).handler(
+const loadIssueDefinitionsOnStart = createServerFn({ method: "GET" }).handler(
   async () => {
     const [
       { getRequest, setResponseHeader },
@@ -18,7 +24,11 @@ export const loadIssueDefinitions = createServerFn({ method: "GET" }).handler(
     )
   }
 )
-export const persistIssueDefinitions = createServerFn({ method: "POST" })
+export const loadIssueDefinitions = serverCall(
+  loadIssueDefinitionsOnStart,
+  loadIssueDefinitionsOnRust
+)
+const persistIssueDefinitionsOnStart = createServerFn({ method: "POST" })
   .validator(definitionCommandSchema)
   .handler(async ({ data }) => {
     const [
@@ -36,3 +46,23 @@ export const persistIssueDefinitions = createServerFn({ method: "POST" })
       data
     )
   })
+export const persistIssueDefinitions = serverCall(
+  persistIssueDefinitionsOnStart,
+  persistIssueDefinitionsOnRust
+)
+
+async function loadIssueDefinitionsOnRust(): Promise<
+  CallResult<typeof loadIssueDefinitionsOnStart>
+> {
+  return rustRequest("GET", "/api/workspace/issue-definitions")
+}
+
+async function persistIssueDefinitionsOnRust({
+  data,
+}: {
+  data: CallData<typeof persistIssueDefinitionsOnStart>
+}): Promise<CallResult<typeof persistIssueDefinitionsOnStart>> {
+  return rustRequest("POST", "/api/workspace/issue-definitions", {
+    body: data,
+  })
+}

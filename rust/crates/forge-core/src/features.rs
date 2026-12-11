@@ -18,6 +18,7 @@ pub enum ProductFeature {
     Sla,
     TeamAgents,
     AgentGuidance,
+    CycleRollover,
     RecurringIssues,
     ScheduledUpdates,
     ThreadSummaries,
@@ -32,10 +33,31 @@ pub enum FeatureMode {
 }
 
 impl ProductFeature {
+    pub const ALL: [Self; 15] = [
+        Self::Signals,
+        Self::Reviews,
+        Self::Insights,
+        Self::Billing,
+        Self::Applications,
+        Self::Integrations,
+        Self::PersonalPreferenceImport,
+        Self::ExternalImport,
+        Self::ExternalExport,
+        Self::Sla,
+        Self::TeamAgents,
+        Self::AgentGuidance,
+        Self::RecurringIssues,
+        Self::ScheduledUpdates,
+        Self::ThreadSummaries,
+    ];
     fn ceiling(self) -> FeatureMode {
         match self {
             Self::Signals | Self::Reviews => FeatureMode::Preview,
-            Self::Billing | Self::PersonalPreferenceImport | Self::Sla => FeatureMode::Enabled,
+            Self::Billing
+            | Self::PersonalPreferenceImport
+            | Self::Sla
+            | Self::CycleRollover
+            | Self::RecurringIssues => FeatureMode::Enabled,
             _ => FeatureMode::Disabled,
         }
     }
@@ -80,6 +102,15 @@ impl FeatureRollouts {
         Ok(Self(entries))
     }
 
+    /// Workspaces explicitly rolled out at `enabled` for this feature.
+    pub fn enabled_workspaces(&self, feature: ProductFeature) -> Vec<String> {
+        self.0
+            .get(&feature)
+            .filter(|rollout| rollout.mode == FeatureMode::Enabled)
+            .map(|rollout| rollout.workspace_ids.clone())
+            .unwrap_or_default()
+    }
+
     pub fn mode(
         &self,
         feature: ProductFeature,
@@ -94,5 +125,25 @@ impl FeatureRollouts {
             .filter(|rollout| rollout.workspace_ids.iter().any(|id| id == workspace_id))
             .map(|rollout| rollout.mode)
             .unwrap_or(FeatureMode::Disabled)
+    }
+
+    /// Every feature's mode for one workspace, as the React feature snapshot.
+    pub fn snapshot(
+        &self,
+        workspace_id: &str,
+        billing_enabled: bool,
+    ) -> serde_json::Map<String, serde_json::Value> {
+        ProductFeature::ALL
+            .iter()
+            .map(|feature| {
+                (
+                    serde_json::to_value(feature)
+                        .ok()
+                        .and_then(|key| key.as_str().map(str::to_owned))
+                        .unwrap_or_default(),
+                    serde_json::json!(self.mode(*feature, workspace_id, billing_enabled)),
+                )
+            })
+            .collect()
     }
 }

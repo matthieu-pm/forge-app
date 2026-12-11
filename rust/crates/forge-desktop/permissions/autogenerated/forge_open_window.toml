@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forge-open-window"
+description = "Enables the forge_open_window command without any pre-configured scope."
+commands.allow = ["forge_open_window"]
+
+[[permission]]
+identifier = "deny-forge-open-window"
+description = "Denies the forge_open_window command without any pre-configured scope."
+commands.deny = ["forge_open_window"]

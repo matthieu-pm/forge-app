@@ -1,6 +1,12 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { teamResourceCommandSchema } from "./team-resources-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
 const binding = z.object({
   workspaceId: z.string().min(1),
@@ -22,7 +28,7 @@ async function context(data: z.infer<typeof binding>) {
     throw new Error("The active session changed. Reload before continuing.")
   return actor
 }
-export const loadTeamResources = createServerFn({ method: "GET" })
+const loadTeamResourcesOnStart = createServerFn({ method: "GET" })
   .validator(binding.extend({ teamId: z.uuid() }))
   .handler(async ({ data }) => {
     const actor = await context(data)
@@ -30,7 +36,11 @@ export const loadTeamResources = createServerFn({ method: "GET" })
       await import("@/application/resources/team-resources.server")
     return JSON.stringify(await readTeamResources(actor, data.teamId))
   })
-export const persistTeamResources = createServerFn({ method: "POST" })
+export const loadTeamResources = serverCall(
+  loadTeamResourcesOnStart,
+  loadTeamResourcesOnRust
+)
+const persistTeamResourcesOnStart = createServerFn({ method: "POST" })
   .validator(
     binding.extend({ commandKey: z.uuid(), command: teamResourceCommandSchema })
   )
@@ -42,3 +52,29 @@ export const persistTeamResources = createServerFn({ method: "POST" })
       await commandTeamResources(actor, data.commandKey, data.command)
     )
   })
+export const persistTeamResources = serverCall(
+  persistTeamResourcesOnStart,
+  persistTeamResourcesOnRust
+)
+
+async function loadTeamResourcesOnRust({
+  data,
+}: {
+  data: CallData<typeof loadTeamResourcesOnStart>
+}): Promise<CallResult<typeof loadTeamResourcesOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/team-resources/read", {
+      body: data,
+    })
+  )
+}
+
+async function persistTeamResourcesOnRust({
+  data,
+}: {
+  data: CallData<typeof persistTeamResourcesOnStart>
+}): Promise<CallResult<typeof persistTeamResourcesOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/team-resources", { body: data })
+  )
+}

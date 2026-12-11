@@ -16,6 +16,8 @@ import {
   AGENT_FEATURE_NAMES,
   DEFAULT_AGENT_FEATURE_FLAGS,
 } from "@/application/agents/agent-feature-flags"
+import type { AgentEvent } from "@/application/agents/event-contract"
+import { nextRunSettlement } from "@/lib/agent-client/run-settlement"
 
 type WireThread = Omit<
   Awaited<ReturnType<AgentClient["createThread"]>>,
@@ -141,14 +143,6 @@ async function* parseSse(response: Response) {
   } while (!streamDone)
 }
 
-const SETTLED_STREAM_EVENTS = new Set([
-  "approval.requested",
-  "run.waiting",
-  "run.cancelled",
-  "run.failed",
-  "run.completed",
-])
-
 function wait(milliseconds: number) {
   return new Promise<void>((resolve) => {
     setTimeout(resolve, milliseconds)
@@ -263,6 +257,16 @@ export class HttpAgentClient implements AgentClient {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
     })
+    yield* this.followDelivery(response)
+  }
+
+  /**
+   * Streams one delivery and, when the connection ends before that delivery
+   * settles, recovers the remaining events from the run's durable replay.
+   */
+  private async *followDelivery(
+    response: Response
+  ): AsyncGenerator<AgentEvent> {
     let runId: string | null = null
     let sequence = 0
     let settled = false
@@ -270,7 +274,7 @@ export class HttpAgentClient implements AgentClient {
       for await (const event of parseSse(response)) {
         runId = event.runId
         sequence = Math.max(sequence, event.sequence)
-        settled ||= SETTLED_STREAM_EVENTS.has(event.type)
+        settled = nextRunSettlement(settled, event.type)
         yield event
       }
     } catch (error) {
@@ -286,9 +290,12 @@ export class HttpAgentClient implements AgentClient {
       try {
         const events = await this.replayRun(runId, sequence)
         consecutiveFailures = 0
-        for (const event of events) {
-          sequence = Math.max(sequence, event.sequence)
-          settled ||= SETTLED_STREAM_EVENTS.has(event.type)
+        for (const event of [...events].sort(
+          (left, right) => left.sequence - right.sequence
+        )) {
+          if (event.sequence <= sequence) continue
+          sequence = event.sequence
+          settled = nextRunSettlement(settled, event.type)
           yield event
         }
       } catch (error) {

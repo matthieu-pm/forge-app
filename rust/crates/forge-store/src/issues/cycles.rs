@@ -1,6 +1,9 @@
 use super::*;
 use crate::database::JournalTransaction;
-use forge_core::cycles::{self as calendar, Settings};
+use forge_core::{
+    cycles::{self as calendar, Settings},
+    features::ProductFeature,
+};
 #[derive(FromRow)]
 struct Stored {
     id: Uuid,
@@ -138,6 +141,42 @@ async fn insert(
     }
     Ok(())
 }
+async fn enroll(c: &mut PgConnection, workspace: &str, team: Uuid) -> Result<(), StoreError> {
+    sqlx::query("INSERT INTO cycle_rollover_teams(workspace_id,team_id) VALUES($1,$2) ON CONFLICT DO NOTHING")
+        .bind(workspace)
+        .bind(team)
+        .execute(c)
+        .await?;
+    Ok(())
+}
+/// Settings serialized in the source schema's key order, with carryover kept
+/// in place when supplied and otherwise appended, like the object spread.
+fn encode_settings(supplied: &Value, carryover: bool) -> String {
+    let mut out = serde_json::Map::new();
+    for key in [
+        "enabled",
+        "timezone",
+        "duration",
+        "cooldown",
+        "startDay",
+        "futureCycles",
+        "carryover",
+        "activeIssues",
+        "startedIssues",
+        "completedIssues",
+    ] {
+        if let Some(value) = supplied.get(key) {
+            out.insert(key.into(), value.clone());
+        }
+    }
+    out.insert("carryover".into(), json!(carryover));
+    Value::Object(out).to_string()
+}
+fn parse_settings(raw: &str) -> Result<Value, StoreError> {
+    Settings::parse(serde_json::from_str(raw).map_err(|_| StoreError::InvalidInput)?)
+        .map(Settings::into_value)
+        .map_err(|_| StoreError::InvalidInput)
+}
 pub async fn read_cycles(
     database: &Database,
     actor: &Actor,
@@ -164,13 +203,21 @@ pub async fn read_cycles_at(
     lock(&mut tx, team).await?;
     let row = stored(&mut tx, &actor, team, "cycles").await?;
     let mut settings = decoded(row.as_ref(), "cycles")?;
+    let rollover = database.feature_enabled(ProductFeature::CycleRollover, &actor.workspace_id);
     let zone = timezone(&mut tx, team, &settings).await?;
+    if settings.get("carryover").is_none() {
+        settings["carryover"] = json!(true);
+    }
     settings["timezone"] = json!(zone);
     let parsed = Settings::parse(settings.clone()).map_err(|_| StoreError::InvalidInput)?;
     let windows = pending(&mut tx, team, &parsed, &zone, now).await?;
     if !windows.is_empty() {
         tx.prepare().await?;
         insert(&mut tx, &actor, team, &zone, windows).await?;
+    }
+    if rollover && settings["enabled"] == true {
+        tx.prepare().await?;
+        enroll(&mut tx, &actor.workspace_id, team).await?;
     }
     let mut cycles:Vec<Cycle>=sqlx::query_as("SELECT * FROM issue_cycles WHERE team_id=$1 AND workspace_id=$2 ORDER BY start_date DESC LIMIT 100").bind(team).bind(&actor.workspace_id).fetch_all(&mut *tx).await?;
     if let Some(number) = number
@@ -197,11 +244,40 @@ pub async fn read_cycles_at(
         .bind(team)
         .fetch_all(&mut *tx)
         .await?;
+    let ids: Vec<Uuid> = cycles.iter().map(|c| c.id).collect();
+    let closures: Vec<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT cycle_id,closed_at FROM cycle_closures WHERE workspace_id=$1 AND team_id=$2 AND cycle_id=ANY($3)",
+    )
+    .bind(&actor.workspace_id)
+    .bind(team)
+    .bind(&ids)
+    .fetch_all(&mut *tx)
+    .await?;
+    // Closed cycles report their frozen membership, not live assignment.
+    let history: Vec<(Uuid, i32, i32, i32)> = if closures.is_empty() {
+        vec![]
+    } else {
+        sqlx::query_as(&format!(
+            "SELECT h.cycle_id,count(*)::int,count(*) FILTER(WHERE h.status_group='completed')::int,count(*) FILTER(WHERE h.carried)::int FROM cycle_membership_history h WHERE h.workspace_id=$1 AND h.team_id=$4 AND h.cycle_id=ANY($5) AND {} GROUP BY h.cycle_id",
+            policy::retained_issue(&actor, "h.issue_id")
+        ))
+        .bind(&actor.workspace_id)
+        .bind(policy::privileged(&actor))
+        .bind(&actor.user_id)
+        .bind(team)
+        .bind(closures.iter().map(|c| c.0).collect::<Vec<_>>())
+        .fetch_all(&mut *tx)
+        .await?
+    };
     let mut first_future = true;
     let mut result = vec![];
     for cycle in cycles {
         let today = calendar::today(&cycle.timezone, now).map_err(|_| StoreError::InvalidInput)?;
-        let state = if cycle.end_date < today {
+        let closure = closures.iter().find(|c| c.0 == cycle.id);
+        let frozen = history.iter().find(|h| h.0 == cycle.id);
+        let state = if closure.is_some() {
+            "Closed"
+        } else if cycle.end_date < today {
             "Past"
         } else if cycle.start_date <= today {
             "Current"
@@ -213,14 +289,20 @@ pub async fn read_cycles_at(
         };
         let total = totals.iter().find(|t| t.0 == Some(cycle.id));
         let mut value = serde_json::to_value(cycle).map_err(|_| StoreError::InvalidInput)?;
-        value["issueCount"] = json!(total.map_or(0, |t| t.1));
-        value["completedCount"] = json!(total.map_or(0, |t| t.2));
+        if let Some((_, closed_at)) = closure {
+            value["issueCount"] = json!(frozen.map_or(0, |h| h.1));
+            value["completedCount"] = json!(frozen.map_or(0, |h| h.2));
+            value["closure"] = json!({"closedAt":closed_at.to_rfc3339_opts(SecondsFormat::Millis, true),"carriedCount":frozen.map_or(0, |h| h.3)});
+        } else {
+            value["issueCount"] = json!(total.map_or(0, |t| t.1));
+            value["completedCount"] = json!(total.map_or(0, |t| t.2));
+        }
         value["state"] = json!(state);
         result.push(value);
     }
     tx.commit().await?;
     Ok(
-        json!({"workspaceId":actor.workspace_id,"userId":actor.user_id,"sessionId":session(&actor),"settings":settings,"revision":row.map_or(0,|r|r.revision),"canManage":policy::privileged(&actor),"cycles":result}),
+        json!({"workspaceId":actor.workspace_id,"userId":actor.user_id,"sessionId":session(&actor),"settings":settings,"revision":row.map_or(0,|r|r.revision),"rolloverAvailable":rollover,"canManage":policy::privileged(&actor),"cycles":result}),
     )
 }
 
@@ -233,6 +315,7 @@ struct Save<'a> {
     input: &'a Value,
     team: Uuid,
     kind: &'a str,
+    rollover: bool,
 }
 #[async_trait]
 impl CommandHandler for Save<'_> {
@@ -262,7 +345,34 @@ impl CommandHandler for Save<'_> {
         let key = key(self.team, self.kind);
         sqlx::query("INSERT INTO product_state(workspace_id,owner_id,team_id,key,encoded_value) VALUES($1,'workspace',$2,$3,NULL) ON CONFLICT DO NOTHING").bind(&actor.workspace_id).bind(self.team).bind(&key).execute(&mut *connection).await?;
         let row:Stored=sqlx::query_as("SELECT id,encoded_value,revision FROM product_state WHERE workspace_id=$1 AND owner_id='workspace' AND key=$2 FOR UPDATE").bind(&actor.workspace_id).bind(&key).fetch_one(&mut *connection).await?;
-        let value = &self.input["value"];
+        let mut value = &self.input["value"];
+        let normalized;
+        let mut next = None;
+        if self.kind == "cycles"
+            && let Some(raw) = value.as_str()
+        {
+            let before = match &row.encoded_value {
+                Some(encoded) => Some(parse_settings(
+                    &serde_json::from_str::<String>(encoded)
+                        .map_err(|_| StoreError::InvalidInput)?,
+                )?),
+                None => None,
+            };
+            let supplied = parse_settings(raw)?;
+            let previous = before
+                .as_ref()
+                .and_then(|b| b["carryover"].as_bool())
+                .unwrap_or(true);
+            let carryover = supplied["carryover"].as_bool().unwrap_or(previous);
+            if !self.rollover && carryover != previous {
+                return Err(StoreError::IssueRejected(
+                    "Cycle rollover is unavailable in this workspace.",
+                ));
+            }
+            normalized = json!(encode_settings(&supplied, carryover));
+            value = &normalized;
+            next = Some(supplied);
+        }
         if self.input["expectedRevision"] != row.revision {
             let prior: Value = if let Some(encoded) = row.encoded_value {
                 serde_json::from_str(&encoded).map_err(|_| StoreError::InvalidInput)?
@@ -292,12 +402,11 @@ impl CommandHandler for Save<'_> {
             .bind(row.id)
             .execute(&mut *connection)
             .await?;
-        if self.kind == "cycles"
-            && let Some(raw) = value.as_str()
-        {
-            let settings =
-                Settings::parse(serde_json::from_str(raw).map_err(|_| StoreError::InvalidInput)?)
-                    .map_err(|_| StoreError::InvalidInput)?;
+        if let Some(supplied) = next {
+            let settings = Settings::parse(supplied).map_err(|_| StoreError::InvalidInput)?;
+            if settings.as_value()["enabled"] == true && self.rollover {
+                enroll(connection, &actor.workspace_id, self.team).await?;
+            }
             if settings.as_value()["enabled"] == true {
                 let zone = timezone(connection, self.team, settings.as_value()).await?;
                 let windows = pending(connection, self.team, &settings, &zone, Utc::now()).await?;
@@ -337,6 +446,7 @@ pub async fn save_team_settings(
             input: &input,
             team,
             kind,
+            rollover: database.feature_enabled(ProductFeature::CycleRollover, &actor.workspace_id),
         },
     )
     .await?;

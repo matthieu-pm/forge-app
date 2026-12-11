@@ -1,5 +1,5 @@
 [workspace]
-members = ["rust/crates/forge-core", "rust/crates/forge-identity", "rust/crates/forge-recovery", "rust/crates/forge-store", "rust/crates/forge-server", "rust/crates/forge-agent-runtime"]
+members = ["rust/crates/forge-core", "rust/crates/forge-identity", "rust/crates/forge-recovery", "rust/crates/forge-store", "rust/crates/forge-server", "rust/crates/forge-agent-runtime", "rust/crates/forge-desktop"]
 resolver = "2"
 
 [workspace.package]
@@ -51,3 +51,7 @@ num-traits = "0.2"
 [profile.release]
 lto = "thin"
 strip = "debuginfo"
+
+# RSA key generation for generated recovery-key fixtures is impractically slow unoptimized.
+[profile.dev.package.num-bigint-dig]
+opt-level = 3

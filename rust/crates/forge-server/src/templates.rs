@@ -5,8 +5,8 @@ use crate::{
 };
 use axum::{Json, extract::State, http::HeaderMap};
 use forge_core::features::{FeatureMode, FeatureRollouts, ProductFeature};
-use forge_store::{StoreError, templates};
-use serde_json::Value;
+use forge_store::{StoreError, recurring, templates};
+use serde_json::{Value, json};
 
 pub(crate) async fn application_directory(
     State(s): State<AppState>,
@@ -64,6 +64,19 @@ async fn dispatch(
         {
             return Err(StoreError::Forbidden.into());
         }
+        return Ok(Json(match action {
+            "read" => recurring::load(db, &actor, input).await?,
+            // Editor validation returns a message, like the source server function.
+            "save" => match recurring::save(db, &actor, input).await {
+                Ok(saved) => json!({"ok": true, "id": saved["id"]}),
+                Err(StoreError::TemplateApplication(message)) => {
+                    json!({"ok": false, "message": message})
+                }
+                Err(error) => return Err(error.into()),
+            },
+            "delete" => recurring::delete(db, &actor, input).await?,
+            _ => return Err(StoreError::InvalidInput.into()),
+        }));
     }
     Ok(Json(match action {
         "read" => templates::read(db, &actor, input, recurring).await?,

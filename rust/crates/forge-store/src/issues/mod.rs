@@ -6,6 +6,7 @@ mod cycles;
 mod history;
 mod lifecycle;
 pub mod purge;
+pub mod rollover;
 pub use cycles::{read_cycles, read_cycles_at, read_triage, save_team_settings};
 pub use lifecycle::{inactive, lifecycle};
 mod query;
@@ -14,6 +15,8 @@ pub use history::history;
 pub use query::query;
 mod edit;
 mod fields;
+mod files;
+pub use files::{detail, files};
 mod import;
 pub(crate) use import::{import_issue, import_project_snapshot};
 pub(crate) async fn bind_import_files(
@@ -107,7 +110,7 @@ pub struct IssueRecord {
     pub legacy_id: Option<String>,
     pub issue: Value,
 }
-async fn read_rows(
+pub(crate) async fn read_rows(
     connection: &mut PgConnection,
     actor: &Actor,
     ids: Option<&[Uuid]>,

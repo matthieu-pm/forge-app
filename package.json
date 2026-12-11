@@ -34,6 +34,8 @@
     "desktop:release:pause": "turbo run desktop:release:pause --filter=@forge/app",
     "desktop:validate": "turbo run desktop:validate --filter=@forge/app",
     "test:desktop": "turbo run test:desktop --filter=@forge/app",
+    "desktop:tauri:dev": "cd rust/crates/forge-desktop && tauri dev",
+    "desktop:tauri:build": "cd rust/crates/forge-desktop && tauri build --no-bundle",
     "email:dev": "turbo run email:dev --filter=@forge/app --ui=stream",
     "db:generate": "turbo run db:generate --filter=@forge/app",
     "db:migrate": "turbo run db:migrate --filter=@forge/app",
@@ -54,9 +56,12 @@
     "recovery:run": "bun apps/forge/scripts/recovery.ts",
     "recovery:rehearse": "bun apps/forge/scripts/rehearse-recovery.ts",
     "recovery:maintenance": "bun apps/forge/scripts/recovery-maintenance.ts",
-    "loops:dispatch": "turbo run loops:dispatch --filter=@forge/app"
+    "loops:dispatch": "turbo run loops:dispatch --filter=@forge/app",
+    "dev:website": "bun run --cwd apps/website dev",
+    "build:website": "bun run --cwd apps/website build"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2",
     "prettier": "^3.9.6",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "turbo": "2.11.10"

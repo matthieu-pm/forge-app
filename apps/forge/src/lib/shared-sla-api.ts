@@ -4,8 +4,14 @@ import {
   slaReadSchema,
   slaReconciliationSchema,
 } from "./shared-sla-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadSharedSlaPolicy = createServerFn({ method: "GET" })
+const loadSharedSlaPolicyOnStart = createServerFn({ method: "GET" })
   .validator(slaReadSchema)
   .handler(async ({ data }) => {
     const [
@@ -20,7 +26,11 @@ export const loadSharedSlaPolicy = createServerFn({ method: "GET" })
     setResponseHeader("Cache-Control", "private, no-store")
     return service.readSlaPolicy(await requireSessionActor(getRequest()), data)
   })
-export const persistSharedSlaPolicy = createServerFn({ method: "POST" })
+export const loadSharedSlaPolicy = serverCall(
+  loadSharedSlaPolicyOnStart,
+  loadSharedSlaPolicyOnRust
+)
+const persistSharedSlaPolicyOnStart = createServerFn({ method: "POST" })
   .validator(slaPolicyCommandSchema)
   .handler(async ({ data }) => {
     const [
@@ -35,7 +45,11 @@ export const persistSharedSlaPolicy = createServerFn({ method: "POST" })
     setResponseHeader("Cache-Control", "private, no-store")
     return service.saveSlaPolicy(await requireSessionActor(getRequest()), data)
   })
-export const reconcileSharedSlaGate = createServerFn({ method: "POST" })
+export const persistSharedSlaPolicy = serverCall(
+  persistSharedSlaPolicyOnStart,
+  persistSharedSlaPolicyOnRust
+)
+const reconcileSharedSlaGateOnStart = createServerFn({ method: "POST" })
   .validator(slaReconciliationSchema)
   .handler(async ({ data }) => {
     const [
@@ -53,3 +67,31 @@ export const reconcileSharedSlaGate = createServerFn({ method: "POST" })
       data
     )
   })
+export const reconcileSharedSlaGate = serverCall(
+  reconcileSharedSlaGateOnStart,
+  reconcileSharedSlaGateOnRust
+)
+
+async function loadSharedSlaPolicyOnRust({
+  data,
+}: {
+  data: CallData<typeof loadSharedSlaPolicyOnStart>
+}): Promise<CallResult<typeof loadSharedSlaPolicyOnStart>> {
+  return rustRequest("POST", "/api/workspace/sla", { body: data })
+}
+
+async function persistSharedSlaPolicyOnRust({
+  data,
+}: {
+  data: CallData<typeof persistSharedSlaPolicyOnStart>
+}): Promise<CallResult<typeof persistSharedSlaPolicyOnStart>> {
+  return rustRequest("POST", "/api/workspace/sla/save", { body: data })
+}
+
+async function reconcileSharedSlaGateOnRust({
+  data,
+}: {
+  data: CallData<typeof reconcileSharedSlaGateOnStart>
+}): Promise<CallResult<typeof reconcileSharedSlaGateOnStart>> {
+  return rustRequest("POST", "/api/workspace/sla/reconcile", { body: data })
+}

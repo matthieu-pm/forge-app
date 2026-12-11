@@ -4,6 +4,12 @@ import {
   documentCommandSchema,
   documentSourceSchema,
 } from "./document-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
 const binding = z.object({
   workspaceId: z.string().min(1),
@@ -25,7 +31,7 @@ async function context(data: z.infer<typeof binding>) {
     throw new Error("The active session changed. Reload before continuing.")
   return actor
 }
-export const loadSharedDocuments = createServerFn({ method: "GET" })
+const loadSharedDocumentsOnStart = createServerFn({ method: "GET" })
   .validator(
     binding.extend({
       source: documentSourceSchema.optional(),
@@ -38,7 +44,11 @@ export const loadSharedDocuments = createServerFn({ method: "GET" })
       await import("@/application/documents/documents.server")
     return JSON.stringify(await readDocuments(actor, data))
   })
-export const loadDocumentHistory = createServerFn({ method: "GET" })
+export const loadSharedDocuments = serverCall(
+  loadSharedDocumentsOnStart,
+  loadSharedDocumentsOnRust
+)
+const loadDocumentHistoryOnStart = createServerFn({ method: "GET" })
   .validator(
     binding.extend({
       id: z.uuid(),
@@ -53,7 +63,11 @@ export const loadDocumentHistory = createServerFn({ method: "GET" })
       await readDocumentHistory(actor, data.id, data.before)
     )
   })
-export const persistSharedDocument = createServerFn({ method: "POST" })
+export const loadDocumentHistory = serverCall(
+  loadDocumentHistoryOnStart,
+  loadDocumentHistoryOnRust
+)
+const persistSharedDocumentOnStart = createServerFn({ method: "POST" })
   .validator(
     binding.extend({ commandKey: z.uuid(), command: documentCommandSchema })
   )
@@ -65,3 +79,39 @@ export const persistSharedDocument = createServerFn({ method: "POST" })
       await commandDocument(actor, data.commandKey, data.command)
     )
   })
+export const persistSharedDocument = serverCall(
+  persistSharedDocumentOnStart,
+  persistSharedDocumentOnRust
+)
+
+async function loadSharedDocumentsOnRust({
+  data,
+}: {
+  data: CallData<typeof loadSharedDocumentsOnStart>
+}): Promise<CallResult<typeof loadSharedDocumentsOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/documents/read", { body: data })
+  )
+}
+
+async function loadDocumentHistoryOnRust({
+  data,
+}: {
+  data: CallData<typeof loadDocumentHistoryOnStart>
+}): Promise<CallResult<typeof loadDocumentHistoryOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/documents/history", {
+      body: data,
+    })
+  )
+}
+
+async function persistSharedDocumentOnRust({
+  data,
+}: {
+  data: CallData<typeof persistSharedDocumentOnStart>
+}): Promise<CallResult<typeof persistSharedDocumentOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/documents", { body: data })
+  )
+}

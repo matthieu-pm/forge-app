@@ -8,6 +8,13 @@ import {
   permissionsToScopes,
   scopesToPermissions,
 } from "@/application/api-keys/api-key-contract"
+import {
+  serverCall,
+  inBand,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
 function workspaceIdFromMetadata(metadata: unknown) {
   return metadata &&
@@ -18,7 +25,7 @@ function workspaceIdFromMetadata(metadata: unknown) {
     : null
 }
 
-export const createWorkspaceApiKey = createServerFn({ method: "POST" })
+const createWorkspaceApiKeyOnStart = createServerFn({ method: "POST" })
   .validator(createApiKeyInputSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { requireSessionActor }, { auth }] =
@@ -56,8 +63,12 @@ export const createWorkspaceApiKey = createServerFn({ method: "POST" })
       }),
     }
   })
+export const createWorkspaceApiKey = serverCall(
+  createWorkspaceApiKeyOnStart,
+  createWorkspaceApiKeyOnRust
+)
 
-export const listWorkspaceApiKeys = createServerFn({ method: "GET" }).handler(
+const listWorkspaceApiKeysOnStart = createServerFn({ method: "GET" }).handler(
   async () => {
     const [{ getRequest }, { requireSessionActor }, { auth }] =
       await Promise.all([
@@ -90,8 +101,12 @@ export const listWorkspaceApiKeys = createServerFn({ method: "GET" }).handler(
       )
   }
 )
+export const listWorkspaceApiKeys = serverCall(
+  listWorkspaceApiKeysOnStart,
+  listWorkspaceApiKeysOnRust
+)
 
-export const loadWorkspaceApiKeyPolicy = createServerFn({
+const loadWorkspaceApiKeyPolicyOnStart = createServerFn({
   method: "GET",
 }).handler(async () => {
   const [
@@ -105,8 +120,12 @@ export const loadWorkspaceApiKeyPolicy = createServerFn({
   ])
   return getWorkspaceApiKeyPolicy(await requireSessionActor(getRequest()))
 })
+export const loadWorkspaceApiKeyPolicy = serverCall(
+  loadWorkspaceApiKeyPolicyOnStart,
+  loadWorkspaceApiKeyPolicyOnRust
+)
 
-export const revokeWorkspaceApiKey = createServerFn({ method: "POST" })
+const revokeWorkspaceApiKeyOnStart = createServerFn({ method: "POST" })
   .validator(deleteApiKeyInputSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { requireSessionActor }, { auth }] =
@@ -133,3 +152,43 @@ export const revokeWorkspaceApiKey = createServerFn({ method: "POST" })
 
     return { ok: true as const }
   })
+export const revokeWorkspaceApiKey = serverCall(
+  revokeWorkspaceApiKeyOnStart,
+  revokeWorkspaceApiKeyOnRust
+)
+
+async function createWorkspaceApiKeyOnRust({
+  data,
+}: {
+  data: CallData<typeof createWorkspaceApiKeyOnStart>
+}): Promise<CallResult<typeof createWorkspaceApiKeyOnStart>> {
+  return rustRequest("POST", "/api/workspace/api-keys", { body: data })
+}
+
+async function listWorkspaceApiKeysOnRust(): Promise<
+  CallResult<typeof listWorkspaceApiKeysOnStart>
+> {
+  return rustRequest("GET", "/api/workspace/api-keys")
+}
+
+async function loadWorkspaceApiKeyPolicyOnRust(): Promise<
+  CallResult<typeof loadWorkspaceApiKeyPolicyOnStart>
+> {
+  return rustRequest("GET", "/api/workspace/api-keys/policy")
+}
+
+async function revokeWorkspaceApiKeyOnRust({
+  data,
+}: {
+  data: CallData<typeof revokeWorkspaceApiKeyOnStart>
+}): Promise<CallResult<typeof revokeWorkspaceApiKeyOnStart>> {
+  return inBand(
+    rustRequest<{ ok: true }>("POST", "/api/workspace/api-keys/revoke", {
+      body: { keyId: data.keyId },
+    }),
+    (error) => {
+      if (error.status !== 404) throw error
+      return { ok: false as const, code: "NOT_FOUND" as const }
+    }
+  )
+}

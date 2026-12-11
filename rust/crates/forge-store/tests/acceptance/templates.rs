@@ -234,7 +234,12 @@ async fn templates_recheck_team_visibility_members_and_live_authority() {
 }
 #[tokio::test]
 async fn recurring_definitions_preserve_team_scope_and_reject_stale_saves_and_deletes() {
-    let f = Fixture::new().await;
+    let mut f = Fixture::new().await;
+    let rollout =
+        json!({"recurringIssues":{"mode":"enabled","workspaceIds":[f.actor.workspace_id]}});
+    f.database = f.database.clone().with_feature_rollouts(
+        forge_core::features::FeatureRollouts::parse(Some(&rollout.to_string())).unwrap(),
+    );
     let team = teams::create(&f.database, &f.actor, &team_input(71))
         .await
         .unwrap();
@@ -248,7 +253,7 @@ async fn recurring_definitions_preserve_team_scope_and_reject_stale_saves_and_de
     let saved = t::save(
         &f.database,
         &f.actor,
-        json!({"slug":team.slug,"payload":p}),
+        json!({"slug":team.slug,"commandKey":Uuid::new_v4(),"payload":p}),
         true,
     )
     .await
@@ -258,13 +263,13 @@ async fn recurring_definitions_preserve_team_scope_and_reject_stale_saves_and_de
     assert_eq!(original["payload"]["firstDue"], "2027-01-08");
     assert_eq!(original["payload"]["title"], "Weekly review");
     assert!(original.get("createdBy").is_none());
-    let edit = json!({"slug":team.slug,"id":id,"updatedAt":original["updatedAt"],"payload":p});
-    t::save(&f.database, &f.actor, edit.clone(), true)
+    let edit = |key: Uuid| json!({"slug":team.slug,"id":id,"commandKey":key,"updatedAt":original["updatedAt"],"payload":p});
+    t::save(&f.database, &f.actor, edit(Uuid::new_v4()), true)
         .await
         .unwrap();
     assert!(matches!(
-        t::save(&f.database, &f.actor, edit, true).await,
-        Err(StoreError::TemplateConflict)
+        t::save(&f.database, &f.actor, edit(Uuid::new_v4()), true).await,
+        Err(StoreError::TemplateApplication(message)) if message.contains("changed in another window")
     ));
     assert!(matches!(
         t::delete(
@@ -282,7 +287,7 @@ async fn recurring_definitions_preserve_team_scope_and_reject_stale_saves_and_de
         t::save(
             &f.database,
             &f.actor,
-            json!({"slug":team.slug,"payload":p}),
+            json!({"slug":team.slug,"commandKey":Uuid::new_v4(),"payload":p}),
             true
         )
         .await

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forge-resolve-local-runtime-tool-call"
+description = "Enables the forge_resolve_local_runtime_tool_call command without any pre-configured scope."
+commands.allow = ["forge_resolve_local_runtime_tool_call"]
+
+[[permission]]
+identifier = "deny-forge-resolve-local-runtime-tool-call"
+description = "Denies the forge_resolve_local_runtime_tool_call command without any pre-configured scope."
+commands.deny = ["forge_resolve_local_runtime_tool_call"]

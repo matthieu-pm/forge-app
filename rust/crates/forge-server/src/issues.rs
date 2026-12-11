@@ -59,6 +59,9 @@ impl From<StoreError> for IssueHttpError {
                 Some(*message)
             }
             StoreError::Database(sqlx::Error::Database(e)) => match e.constraint() {
+                Some("issues_cycle_closed") => {
+                    Some("This cycle is closed. Choose a current or upcoming cycle.")
+                }
                 Some("issues_allowed_transition") => {
                     Some("This status transition is not allowed by the team workflow.")
                 }
@@ -324,4 +327,26 @@ pub(crate) async fn search_relationships(
     Ok(Json(
         issues::search_relationships(database, &actor, input).await?,
     ))
+}
+pub(crate) async fn files(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    payload: Payload,
+) -> Result<Json<Value>, IssueHttpError> {
+    let (database, actor, input) = context(&state, &headers, payload).await?;
+    Ok(Json(issues::files(database, &actor, input).await?))
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Detail {
+    id: uuid::Uuid,
+}
+pub(crate) async fn detail(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    payload: Payload,
+) -> Result<Json<Value>, IssueHttpError> {
+    let (database, actor, input) = context(&state, &headers, payload).await?;
+    let input: Detail = serde_json::from_value(input).map_err(|_| auth::invalid_body())?;
+    Ok(Json(issues::detail(database, &actor, input.id).await?))
 }

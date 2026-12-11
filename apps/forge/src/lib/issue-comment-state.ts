@@ -3,6 +3,12 @@ import {
   browserIssueCommentSchema,
   mentionQuerySchema,
 } from "./issue-comment-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
 async function context(workspaceId: string, sessionId: string) {
   const [{ getRequest, setResponseHeader }, { requireSessionActor }] =
@@ -20,7 +26,7 @@ async function context(workspaceId: string, sessionId: string) {
     throw new Error("The active session changed. Reload before commenting.")
   return actor
 }
-export const persistIssueComment = createServerFn({ method: "POST" })
+const persistIssueCommentOnStart = createServerFn({ method: "POST" })
   .validator(browserIssueCommentSchema)
   .handler(async ({ data }) => {
     const actor = await context(data.workspaceId, data.sessionId)
@@ -29,7 +35,11 @@ export const persistIssueComment = createServerFn({ method: "POST" })
     const { workspaceId: _w, sessionId: _s, ...input } = data
     return JSON.stringify(await commandIssueComment(actor, input))
   })
-export const loadCommentMentions = createServerFn({ method: "GET" })
+export const persistIssueComment = serverCall(
+  persistIssueCommentOnStart,
+  persistIssueCommentOnRust
+)
+const loadCommentMentionsOnStart = createServerFn({ method: "GET" })
   .validator(mentionQuerySchema)
   .handler(async ({ data }) => {
     const actor = await context(data.workspaceId, data.sessionId)
@@ -37,3 +47,25 @@ export const loadCommentMentions = createServerFn({ method: "GET" })
       await import("@/application/issues/issue-comments.server")
     return queryCommentMentions(actor, data.issueId, data.query)
   })
+export const loadCommentMentions = serverCall(
+  loadCommentMentionsOnStart,
+  loadCommentMentionsOnRust
+)
+
+async function persistIssueCommentOnRust({
+  data,
+}: {
+  data: CallData<typeof persistIssueCommentOnStart>
+}): Promise<CallResult<typeof persistIssueCommentOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/issues/comment", { body: data })
+  )
+}
+
+async function loadCommentMentionsOnRust({
+  data,
+}: {
+  data: CallData<typeof loadCommentMentionsOnStart>
+}): Promise<CallResult<typeof loadCommentMentionsOnStart>> {
+  return rustRequest("POST", "/api/workspace/issues/mentions", { body: data })
+}

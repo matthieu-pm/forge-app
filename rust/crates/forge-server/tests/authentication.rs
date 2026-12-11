@@ -25,6 +25,8 @@ mod agents_http;
 mod billing_http;
 #[path = "acceptance/calls_http.rs"]
 mod calls_http;
+#[path = "acceptance/client_contracts_http.rs"]
+mod client_contracts_http;
 #[path = "acceptance/files_http.rs"]
 mod files_http;
 #[path = "acceptance/invitations_http.rs"]
@@ -161,7 +163,10 @@ async fn workspace_security_keys_and_invitation_delivery_work_through_http() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{invitation}");
-    assert_eq!(invitation["delivery"], "sent-synchronously");
+    assert_eq!(
+        invitation["delivery"],
+        json!({"state":"sent-synchronously"})
+    );
     let messages = f.mailbox.1.lock().unwrap().clone();
     assert_eq!(messages.len(), 1);
     assert_eq!(messages[0].email, recipient.email);

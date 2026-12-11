@@ -3,10 +3,12 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { drizzle } from "drizzle-orm/neon-serverless"
+import * as recurringSchema from "../../src/db/recurring-schema"
 import * as jobsSchema from "../../src/db/jobs-schema"
 import * as slaSchema from "../../src/db/sla-schema"
 import * as loopsSchema from "../../src/db/loops-schema"
 import * as resourcesSchema from "../../src/db/resources-schema"
+import * as inboxSchema from "../../src/db/inbox-schema"
 import * as appSchema from "../../src/db/schema"
 import * as authSchema from "../../src/db/auth-schema"
 import * as planningSchema from "../../src/db/planning-schema"
@@ -647,11 +649,13 @@ export async function enforceRestoredDeadlines(
       schema: {
         ...appSchema,
         ...jobsSchema,
+        ...recurringSchema,
         ...slaSchema,
         ...planningSchema,
         ...authSchema,
         ...loopsSchema,
         ...resourcesSchema,
+        ...inboxSchema,
       },
     })
     for (let batch = 0; ; batch++) {

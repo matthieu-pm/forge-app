@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
 import { teamMutationInputSchema } from "@/lib/team-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadTeamThreadSummariesAccess = createServerFn({ method: "GET" })
+const loadTeamThreadSummariesAccessOnStart = createServerFn({ method: "GET" })
   .validator(teamMutationInputSchema)
   .handler(async ({ data }) => {
     const [
@@ -21,3 +27,18 @@ export const loadTeamThreadSummariesAccess = createServerFn({ method: "GET" })
       ])
     return getTeamThreadSummariesAccess(getRequest(), data.slug)
   })
+export const loadTeamThreadSummariesAccess = serverCall(
+  loadTeamThreadSummariesAccessOnStart,
+  loadTeamThreadSummariesAccessOnRust
+)
+
+async function loadTeamThreadSummariesAccessOnRust({
+  data,
+}: {
+  data: CallData<typeof loadTeamThreadSummariesAccessOnStart>
+}): Promise<CallResult<typeof loadTeamThreadSummariesAccessOnStart>> {
+  return rustRequest(
+    "GET",
+    `/api/workspace/teams/${encodeURIComponent(data.slug.trim().toLowerCase())}/thread-summaries`
+  )
+}

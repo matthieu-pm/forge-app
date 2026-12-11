@@ -5,6 +5,7 @@ pub mod agents;
 mod auth;
 pub mod billing;
 pub mod billing_provider;
+mod bootstrap;
 pub mod call_providers;
 mod calls;
 mod definitions;
@@ -13,6 +14,7 @@ pub mod desktop_retention;
 mod documents;
 pub mod files;
 mod imports;
+pub mod inbox;
 pub mod invitation_workflow;
 mod issues;
 pub mod loops;
@@ -22,6 +24,7 @@ pub mod model_proxy;
 pub mod native_runtime;
 mod oauth;
 pub mod oauth_provider;
+pub mod operations;
 pub mod operator;
 mod planning;
 mod preferences;
@@ -52,6 +55,42 @@ pub fn router() -> Router {
 
 pub fn router_with_state(state: state::AppState) -> Router {
     let auth_routes = Router::new()
+        .route("/api/workspace/auth-state", get(bootstrap::auth_state))
+        .route("/api/workspace/features", get(bootstrap::features))
+        .route("/api/workspace/default-home", get(bootstrap::home))
+        .route(
+            "/api/workspace/teams/{slug}/route-state",
+            get(bootstrap::team_route),
+        )
+        .route(
+            "/api/workspace/teams/{slug}/thread-summaries",
+            get(bootstrap::thread_summaries),
+        )
+        .route(
+            "/api/workspace/preferences/started-assignment",
+            get(bootstrap::started_assignment),
+        )
+        .route(
+            "/api/workspace/imports/preview-context",
+            get(bootstrap::import_preview_context),
+        )
+        .route(
+            "/api/workspace/emojis",
+            get(bootstrap::list_emojis).post(bootstrap::add_emoji),
+        )
+        .route(
+            "/api/workspace/emojis/remove",
+            axum::routing::post(bootstrap::remove_emoji),
+        )
+        .route(
+            "/api/desktop/releases/promoted",
+            get(bootstrap::promoted_release),
+        )
+        .route("/api/auth/chatgpt/status", get(bootstrap::chatgpt_status))
+        .route(
+            "/api/auth/revoke-other-sessions",
+            axum::routing::post(auth::revoke_other_sessions),
+        )
         .route("/api/workspace/billing", get(billing::summary))
         .route(
             "/api/account/profile",
@@ -60,6 +99,7 @@ pub fn router_with_state(state: state::AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
         .route("/api/workspace/sla", post(sla::read))
+        .route("/api/workspace/inbox", post(inbox::read))
         .route("/api/workspace/calls", post(calls::list))
         .route("/api/workspace/calls/read", post(calls::read))
         .route("/api/workspace/calls/import", post(calls::import))
@@ -228,6 +268,14 @@ pub fn router_with_state(state: state::AppState) -> Router {
         .route(
             "/api/workspace/issues/relationships",
             axum::routing::post(issues::relationships),
+        )
+        .route(
+            "/api/workspace/issues/files",
+            axum::routing::post(issues::files),
+        )
+        .route(
+            "/api/workspace/issues/detail",
+            axum::routing::post(issues::detail),
         )
         .route(
             "/api/workspace/issues/relationship-search",
@@ -405,6 +453,8 @@ pub fn router_with_state(state: state::AppState) -> Router {
         )
         .route("/api/v1/openapi.json", get(public_api::spec))
         .route("/api/v1/docs", get(public_api::docs))
+        .route("/api/openapi.json", get(public_api::spec))
+        .route("/api/docs", get(public_api::docs))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             public_api::guard,
@@ -432,10 +482,41 @@ pub fn router_with_state(state: state::AppState) -> Router {
         .route("/api/health/ready", get(ready))
         .route("/api/files/{*path}", axum::routing::any(files::handle))
         .route("/api/internal/sla-jobs", axum::routing::any(sla::scheduler))
+        .route(
+            "/api/internal/cycle-rollover",
+            axum::routing::any(inbox::cycle_rollover),
+        )
+        .route(
+            "/api/internal/inbox-delivery",
+            axum::routing::any(inbox::delivery),
+        )
         .route("/api/internal/loops", axum::routing::any(loops::scheduler))
         .route(
             "/api/internal/issue-retention",
             axum::routing::any(retention::route),
+        )
+        .route(
+            "/api/internal/operations-monitor",
+            get(operations::operations_monitor),
+        )
+        .route(
+            "/api/internal/operations-check",
+            post(operations::operations_check),
+        )
+        .route(
+            "/api/internal/observability-check",
+            post(operations::observability_check),
+        )
+        .route("/api/internal/storage", post(operations::storage))
+        .route("/api/internal/environment", get(operations::environment))
+        .route(
+            "/api/internal/recovery-key-export",
+            post(operations::recovery_key_export),
+        )
+        .route(
+            "/api/internal/database-release-rehearsal",
+            get(operations::database_release_rehearsal)
+                .post(operations::database_release_rehearsal),
         )
         .merge(auth_routes)
         .merge(api_routes)

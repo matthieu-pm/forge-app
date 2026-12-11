@@ -269,7 +269,7 @@ async fn template_http_preserves_large_deep_content_conflicts_and_session_bindin
         .0,
         StatusCode::UNAUTHORIZED
     );
-    // The source ceiling disables recurring issues at the public boundary.
+    // Without a workspace rollout, recurring issues stay disabled at the public boundary.
     for route in ["read", "save", "delete"] {
         assert_eq!(
             f.request(
