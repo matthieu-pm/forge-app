@@ -1,5 +1,5 @@
 use forge_agent_runtime::{
-    Error, Result, configuration::ConfiguredFactory, host::Host, http, journal::Store,
+    Error, Result, configuration::ConfiguredFactory, host::Host, http, journal::Store, operations,
     worker::Options,
 };
 use sqlx::postgres::PgPoolOptions;
@@ -50,7 +50,8 @@ async fn run() -> Result<()> {
         .ok_or(Error("FORGE_AGENT_CHANNEL_SECRET is required."))?;
     let factory = Arc::new(ConfiguredFactory::new(&env)?);
     let host = Host::new(Store::new(pool), factory, Options::default(), 32, 128)?;
-    let app = http::router(host.clone(), secret)?;
+    let app = http::router(host.clone(), secret)?
+        .merge(operations::router(operations::Settings::new(env.clone())));
     let bind = env
         .get("FORGE_RUST_RUNTIME_BIND")
         .map(String::as_str)

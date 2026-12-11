@@ -43,6 +43,7 @@ pub mod imports;
 pub mod invitations;
 pub mod jobs;
 pub mod loops;
+pub mod operations;
 pub mod profiles;
 pub mod sla;
 pub mod template_application;

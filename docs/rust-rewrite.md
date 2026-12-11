@@ -115,6 +115,7 @@ gate pass.
 | 3b13a3 | Active delivery queue, authority handoff and recovery | Passed |
 | 3b13b | Native child-agent execution, shared sandbox, usage and recovery | In progress |
 | 3b14 | Post-baseline main features: outbox delivery, shared inbox, recurring generation, cycle close | Implemented; gate exit 1 under load, awaiting integration gate |
+| 3b15 | Operations monitor, alert receipts, internal diagnostics and telemetry transport | Implemented; gate exit 1 (load timeouts) |
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Pending |
 | 4a | Existing React server-call adapters and missing Rust feature contracts | Pending |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
@@ -3333,3 +3334,81 @@ Later runs, all still exit 1:
 The milestone has no clean gate run yet. At the orchestrator's request, a
 single integration gate will run on a quiet machine instead of further
 per-session reruns.
+
+### Milestone 3b15
+
+This milestone ports operations and observability to Rust. It also merges the
+3b14 branch (PR 72) and adds the outbox alert dispatch that 3b14 left out.
+
+Built:
+
+- `forge_core::operations`: the telemetry event contract and transport, service
+  configuration validation, the operator check, monitor policy evaluation,
+  readiness, the release-rehearsal plan, objectives and agent policy. Every
+  event name keeps the source `forge.` prefix.
+- `forge_store::operations::MonitorStore`: `operational_metric_health` and
+  `operational_alert_deliveries`. One SQL receipt per alert key makes delivery
+  idempotent: a failed send stays retryable, a delivered alert is not
+  sent again.
+- `/api/internal/operations-monitor`, `operations-check`, `observability-check`,
+  `storage`, `environment`, `recovery-key-export` and
+  `database-release-rehearsal`, with the source methods, authentication and
+  response shapes.
+- Agent-runtime channels: `/health/live`, `/health/ready`,
+  `/internal/environment`, `/internal/operations-inbox` and
+  `/internal/observability-check`.
+- `forge-objectives` and `forge-agent-policy` binaries for the offline
+  `objectives:check` and `agent:policy:check` tools. Their stdout, stderr and
+  exit codes match the TypeScript scripts.
+- Outbox alert dispatch: when `FORGE_MONITOR_OUTBOX=true`, the monitor reads
+  `forge_store::jobs::outbox::health` from 3b14, uses its live `outbox-age`
+  sample in place of the stored one, and pages `OUTBOX_DEAD` and
+  `OUTBOX_RECONCILIATION_REQUIRED` through the same receipts. Alerts carry
+  only counts, never outbox payloads. The configuration also follows the
+  merged reference: `inbox.delivery` is a monitored job and telemetry
+  operation, and the inbox delivery and cycle rollover flags require their
+  secrets.
+
+`rust/crates/forge-core/data/operations-reference.json` is generated from the
+TypeScript sources by `scripts/rust-operations-reference.mjs`: 100
+configuration cases, 144 probe cases, 48 telemetry events, 44 objectives, 9
+policies and 18 CLI runs, among others. The gate runs the exporter in `--check`
+mode.
+
+Deliberate deviations and notes:
+
+- Recovery-key export accepts SPKI or PKCS#1 PEM public keys. Tests generate
+  throwaway RSA keys and never print key material.
+- The OIDC token for internal requests comes from `VERCEL_OIDC_TOKEN`.
+- Telemetry is wired only into this milestone's routes.
+- The web `/api/health/ready` is unchanged. The runtime does not serve EVE's
+  `/eve/v1/health` (milestone 5).
+- The root `Cargo.toml` builds `num-bigint-dig` at `opt-level = 3` in dev, so
+  RSA fixture generation stays fast.
+- The operations acceptance "disconnected" check uses the pool's own connect
+  options, so tests never reach the host named in the environment text.
+
+New tests: 13 forge-core tests (reference parity, including the CLI runs), 8
+agent-runtime tests and 11 forge-server tests. The server tests use isolated
+`for30_*` schemas and a dedicated `forge_rust_operations` database
+(`FORGE_RUST_OPERATIONS_TEST_DATABASE_URL`). Local Postgres on macOS needs
+`LC_ALL=en_US.UTF-8`; without it the postmaster refuses to start. The gate log
+is `.forge/rust-rewrite/milestone-3b15.log`.
+
+Gate result: `bun run rewrite:verify` exited 1. The inventory, all reference
+fixture checks (including the new operations exporter), rustfmt, Clippy and
+TypeScript checks passed. `scripts/test-rust-postgres.py` passed 893 Rust tests
+with 1 failure: `agents_http::local_http_approval_is_canonical_and_streams_the_resolution`
+returned 500 at a load average of about 60. That route does not change on
+this branch. The whole `authentication` test binary then passed 51 of 51 on its
+own (`.forge/rust-rewrite/milestone-3b15-authentication-rerun.log`).
+`scripts/test-reference-postgres.py` reported 2998 passed, 26 failed and 616
+skipped JS tests. All 26 failures were timeouts, and this branch changes no
+app or package TypeScript. Rerun with `--testTimeout=60000`, 14 of the 15
+non-Postgres files passed
+(`.forge/rust-rewrite/milestone-3b15-js-rerun-timeout.log`). The last,
+`review-detail.test.tsx`, failed one test on a 1-second `findByText` wait, then
+passed when run alone. The timed-out `inbox.postgres.test.ts` case was not
+rerun, because it needs the reference Postgres fixtures. The 616 skipped tests
+are the existing environment-gated suites. The gate still needs a clean rerun
+on a quiet machine.
