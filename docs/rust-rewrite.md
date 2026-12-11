@@ -4682,3 +4682,11 @@ Not rehearsed:
 Rewrite TypeScript checks after these changes: `bun run typecheck --force` 3 of
 3 (`.forge/rust-rewrite/milestone-5-typecheck.log`); inventory check exit 0.
 
+#### Cutover runbook
+
+[rust-cutover-runbook.md](rust-cutover-runbook.md) gives the production order
+of operations, both backup units, the traffic and job switch, the
+Electron-to-Tauri transition, monitoring, rollback triggers and steps, and
+nine open decisions (D1 to D9). Every production step is marked as needing its
+own authorization. None of it has run against production.
+
