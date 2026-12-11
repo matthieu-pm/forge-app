@@ -3802,3 +3802,16 @@ Not run: packaged acceptance (4e), live browser sign-in and Codex runtime paths
 above.
 
 On this result, 3b13b, 3b, 3b14, 3b15, 4a and 4c are marked Passed.
+
+Follow-up run on `cef9c38`, after merging #75's later head `146d38a`. That
+commit makes `forge_store::agents::delivery::install` take its three foreign-key
+locks up front with `NOWAIT` and a bounded retry, so it can no longer deadlock
+(`40P01`) with agent writes. It changes only `forge-store` and the 3b15 section.
+Rerun: rustfmt, Clippy and the full Rust workspace through
+`scripts/test-rust-postgres.py`. 950 tests passed with 0 failed and 0 ignored,
+including `forge-store`, `forge-server` and all 13 `agents_http` tests. Other
+sessions' builds had resumed, and the load average was 26 to 30. Log:
+`.forge/rust-rewrite/integration-followup-146d38a.log` (exit 0). Not rerun: the
+source-fixture checks, the JS reference suites, the three TypeScript checks and
+the Tauri build. The commit touches none of their inputs, so their results
+above still stand.
