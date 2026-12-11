@@ -71,6 +71,7 @@ pub trait HostWindows: Send + Sync {
     fn navigate(&self, route: &str) -> Result<(), BridgeError>;
     fn focus_or_create(&self) -> Result<(), BridgeError>;
     fn has_windows(&self) -> bool;
+    fn has_window(&self, label: &str) -> bool;
     fn emit_to(&self, label: &str, event: &HostEvent);
     fn broadcast(&self, event: &HostEvent);
     fn broadcast_except(&self, event: &HostEvent, label: &str);
@@ -88,7 +89,7 @@ pub struct AdoptAuthSessionResult {
     pub return_to: String,
 }
 
-/// Browser sign-in exchange and session adoption. Implemented in milestone 4d.
+/// Browser sign-in exchange and session adoption ([`crate::auth::BrowserAuth`]).
 #[async_trait]
 pub trait DesktopAuth: Send + Sync {
     fn supported(&self) -> bool;
@@ -103,7 +104,7 @@ pub trait DesktopAuth: Send + Sync {
 /// Delivers `local-agent-event` messages to the window that started a run.
 pub type LocalAgentSink = Arc<dyn Fn(Value) + Send + Sync>;
 
-/// Local Codex discovery and process supervision. Implemented in milestone 4d.
+/// Local Codex discovery and process supervision ([`crate::codex::broker::CodexBroker`]).
 #[async_trait]
 pub trait LocalRuntimes: Send + Sync {
     fn supported(&self) -> bool;
@@ -135,7 +136,7 @@ const AUTH_UNAVAILABLE: &str =
 const LOCAL_RUNTIMES_UNAVAILABLE: &str =
     "Local agent subscriptions are not available in this Forge desktop build.";
 
-/// Milestone 4c placeholder: the host does not advertise `browser-auth`, so the
+/// A host without browser sign-in: it does not advertise `browser-auth`, so the
 /// renderer keeps its ordinary in-window sign-in.
 pub struct UnavailableAuth;
 
@@ -158,7 +159,7 @@ impl DesktopAuth for UnavailableAuth {
     }
 }
 
-/// Milestone 4c placeholder: behaves like the browser host (no runtimes).
+/// A host without local runtimes, like the browser host.
 pub struct UnavailableLocalRuntimes;
 
 #[async_trait]

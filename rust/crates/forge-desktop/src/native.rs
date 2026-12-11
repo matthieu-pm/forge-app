@@ -116,3 +116,82 @@ impl<R: Runtime> NativeEffects for TauriEffects<R> {
         Ok(())
     }
 }
+
+/// The webview cookie store. WKWebView windows share the default website data
+/// store, so any Forge window reads and writes the cookies all of them send.
+pub struct WebviewCookies<R: Runtime> {
+    windows: Arc<WindowManager<R>>,
+}
+
+impl<R: Runtime> WebviewCookies<R> {
+    pub fn new(windows: Arc<WindowManager<R>>) -> Self {
+        Self { windows }
+    }
+
+    fn window(&self) -> Result<tauri::WebviewWindow<R>, BridgeError> {
+        self.windows
+            .windows()
+            .into_iter()
+            .next()
+            .ok_or_else(|| BridgeError::Native("No Forge window is open.".into()))
+    }
+
+    /// Cookies the webview would send to `origin`: host-only cookies for the
+    /// host and domain cookies for it or a parent domain.
+    fn matching(
+        &self,
+        origin: &url::Url,
+    ) -> Result<Vec<tauri::webview::Cookie<'static>>, BridgeError> {
+        let host = origin.host_str().unwrap_or_default().to_ascii_lowercase();
+        let cookies = self.window()?.cookies().map_err(BridgeError::native)?;
+        Ok(cookies
+            .into_iter()
+            .filter(|cookie| {
+                let Some(domain) = cookie.domain() else {
+                    return false;
+                };
+                let domain = domain.trim_start_matches('.').to_ascii_lowercase();
+                host == domain || host.ends_with(&format!(".{domain}"))
+            })
+            .collect())
+    }
+}
+
+impl<R: Runtime> crate::auth::RendererCookies for WebviewCookies<R> {
+    fn names(&self, origin: &url::Url) -> Result<Vec<String>, BridgeError> {
+        Ok(self
+            .matching(origin)?
+            .iter()
+            .map(|cookie| cookie.name().to_string())
+            .collect())
+    }
+
+    fn remove(&self, origin: &url::Url, name: &str) -> Result<(), BridgeError> {
+        let window = self.window()?;
+        for cookie in self.matching(origin)? {
+            if cookie.name() == name {
+                window.delete_cookie(cookie).map_err(BridgeError::native)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn set(
+        &self,
+        origin: &url::Url,
+        name: &str,
+        value: &str,
+        secure: bool,
+    ) -> Result<(), BridgeError> {
+        let cookie = tauri::webview::Cookie::build((name.to_string(), value.to_string()))
+            .domain(origin.host_str().unwrap_or_default().to_string())
+            .path("/")
+            .http_only(true)
+            .secure(secure)
+            .same_site(tauri::webview::cookie::SameSite::Lax)
+            .build();
+        self.window()?
+            .set_cookie(cookie)
+            .map_err(BridgeError::native)
+    }
+}

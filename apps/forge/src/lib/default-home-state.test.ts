@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { loadDefaultHome } from "./default-home-state"
+// Registers the TanStack Start functions these tests exercise.
+import "./default-home-state.start"
 
 const mocks = vi.hoisted(() => ({
   actor: vi.fn(),

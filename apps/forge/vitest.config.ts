@@ -15,5 +15,12 @@ export default defineConfig({
     ],
     passWithNoTests: false,
     restoreMocks: true,
+    server: {
+      deps: {
+        // The desktop-auth contract test runs the real Better Auth Electron
+        // client, so its `electron` import must go through `vi.mock`.
+        inline: ["@better-auth/electron"],
+      },
+    },
   },
 })

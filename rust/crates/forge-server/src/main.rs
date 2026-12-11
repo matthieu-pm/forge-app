@@ -20,6 +20,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Ok(secret) = std::env::var("FORGE_INVITE_LINK_SECRET") {
             settings = settings.with_invite_secret(secret)?;
         }
+        if let Ok(origins) = std::env::var("FORGE_SPA_ORIGINS") {
+            settings = settings.with_spa_origins(&origins)?;
+        }
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(20)
             .connect_lazy(&connection)?;
@@ -58,6 +61,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &environment,
             )?)
             .with_model_proxy(model_proxy)
+            .with_desktop_releases(forge_server::desktop_releases::Settings::configured(
+                &environment,
+            ))
             .with_agents(agents)
             .with_files(storage, grant_secret)
             .with_profile_editing(
@@ -92,6 +98,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         let operations = forge_server::operations::Settings::new(std::env::vars().collect());
         (AppState::default().with_operations(operations), None)
+    };
+    let state = match forge_server::spa::Assets::from_environment()? {
+        Some(assets) => state.with_spa(assets),
+        None => state,
     };
     eprintln!(
         "Forge Rust {} listening on {}",

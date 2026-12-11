@@ -10,6 +10,7 @@ pub mod commands;
 pub mod database;
 pub mod definitions;
 pub mod desktop_auth;
+pub mod desktop_releases;
 pub mod documents;
 pub mod emojis;
 pub mod files;

@@ -13,6 +13,8 @@ import {
   protectedTeamRouteBeforeLoad,
   publicRouteBeforeLoad,
 } from "@/lib/auth-state"
+// Registers the TanStack Start functions these tests exercise.
+import "@/lib/auth-state.start"
 
 const mocks = vi.hoisted(() => ({
   getAuthState: vi.fn(),

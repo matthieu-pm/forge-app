@@ -10,6 +10,7 @@ pub struct AuthSettings {
     pub(crate) invite_secret: String,
     pub(crate) base_url: Url,
     pub(crate) secure_cookies: bool,
+    spa_origins: Vec<String>,
 }
 
 impl AuthSettings {
@@ -35,7 +36,30 @@ impl AuthSettings {
             secret,
             base_url,
             secure_cookies,
+            spa_origins: Vec::new(),
         })
+    }
+
+    /// Trusts the standalone SPA's origins (comma-separated HTTP origins) for
+    /// writes and auth callbacks, as Better Auth's `trustedOrigins` does.
+    pub fn with_spa_origins(mut self, origins: &str) -> Result<Self, &'static str> {
+        const INVALID: &str = "FORGE_SPA_ORIGINS must list HTTP origins without paths, credentials, query or fragment.";
+        for origin in origins.split(',').map(str::trim).filter(|o| !o.is_empty()) {
+            let url = Url::parse(origin).map_err(|_| INVALID)?;
+            if !["http", "https"].contains(&url.scheme())
+                || url.host_str().is_none()
+                || !url.username().is_empty()
+                || url.password().is_some()
+                || url.path() != "/"
+                || url.query().is_some()
+                || url.fragment().is_some()
+                || origin.trim_end_matches('/') != url.origin().ascii_serialization()
+            {
+                return Err(INVALID);
+            }
+            self.spa_origins.push(url.origin().ascii_serialization());
+        }
+        Ok(self)
     }
 
     pub fn with_invite_secret(mut self, secret: String) -> Result<Self, &'static str> {
@@ -48,6 +72,7 @@ impl AuthSettings {
 
     pub(crate) fn trusted_origin(&self, origin: &str) -> bool {
         origin == self.base_url.origin().ascii_serialization()
+            || self.spa_origins.iter().any(|spa| spa == origin)
             || ["com.forge.desktop:/", "com.forge.desktop.dev:/"].contains(&origin)
     }
 
@@ -56,7 +81,11 @@ impl AuthSettings {
             .base_url
             .join(callback)
             .map_err(|_| "Invalid callback URL.")?;
-        if result.origin() != self.base_url.origin() {
+        if result.origin() != self.base_url.origin()
+            && !self
+                .spa_origins
+                .contains(&result.origin().ascii_serialization())
+        {
             return Err("Invalid callback URL.");
         }
         Ok(result)
@@ -133,10 +162,18 @@ pub struct AppState {
     pub(crate) oauth: Option<Arc<crate::oauth_provider::ChatGptClient>>,
     pub(crate) dns: Option<Arc<dyn forge_store::security::TxtResolver>>,
     pub(crate) public_api: Option<bool>,
+    pub(crate) desktop_releases: Option<Arc<crate::desktop_releases::Settings>>,
+    pub(crate) spa: Option<Arc<crate::spa::Assets>>,
     pub(crate) operations: Option<Arc<crate::operations::Settings>>,
 }
 
 impl AppState {
+    /// Serves the standalone React SPA build for every non-API page path.
+    pub fn with_spa(mut self, assets: crate::spa::Assets) -> Self {
+        self.spa = Some(Arc::new(assets));
+        self
+    }
+
     pub fn with_billing(mut self, settings: crate::billing::Settings) -> Self {
         self.billing = Some(Arc::new(settings));
         self
@@ -209,6 +246,7 @@ impl AppState {
             oauth: None,
             dns: None,
             public_api: None,
+            desktop_releases: None,
             operations: None,
             files: None,
             issue_retention: None,
@@ -216,6 +254,7 @@ impl AppState {
             cycle_rollover: None,
             inbox_delivery: None,
             profile_editing: false,
+            spa: None,
         }
     }
 
@@ -253,6 +292,10 @@ impl AppState {
     }
     pub fn with_dns(mut self, resolver: Arc<dyn forge_store::security::TxtResolver>) -> Self {
         self.dns = Some(resolver);
+        self
+    }
+    pub fn with_desktop_releases(mut self, settings: crate::desktop_releases::Settings) -> Self {
+        self.desktop_releases = Some(Arc::new(settings));
         self
     }
     pub fn with_operations(mut self, settings: crate::operations::Settings) -> Self {

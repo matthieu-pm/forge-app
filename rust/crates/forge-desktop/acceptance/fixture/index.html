@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Forge desktop acceptance</title>
+    <style>
+      :root { color-scheme: light dark; font: 13px -apple-system, system-ui, sans-serif; }
+      html, body { margin: 0; height: 100%; }
+      /* As in apps/forge/src/styles.css: under the macOS host the shell starts
+         below the 48px title bar, and the sidebar is transparent so the native
+         sidebar material shows through. */
+      html[data-forge-host="macos"] { --forge-desktop-titlebar-height: 48px; background: transparent; }
+      body { display: flex; background: transparent; }
+      nav { width: 220px; padding: calc(var(--forge-desktop-titlebar-height, 0px) + 8px) 12px 12px; background: transparent; }
+      nav h1 { font-size: 13px; margin: 0 0 8px; }
+      nav a { display: block; padding: 4px 6px; color: inherit; text-decoration: none; border-radius: 6px; }
+      nav a[aria-current="page"] { background: rgba(127, 127, 127, 0.18); }
+      main { flex: 1; overflow: auto; padding: 16px 20px; background: Canvas; }
+      section { margin-bottom: 14px; }
+      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.6; margin: 0 0 6px; }
+      button { font: inherit; margin: 0 6px 6px 0; }
+      input { font: inherit; width: 320px; }
+      dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 0; }
+      dt { opacity: 0.6; }
+      dd { margin: 0; font-family: ui-monospace, monospace; word-break: break-all; }
+      #log { font-family: ui-monospace, monospace; font-size: 11px; white-space: pre-wrap; max-height: 160px; overflow: auto; background: rgba(127,127,127,0.08); padding: 6px; }
+      .frames { display: flex; gap: 8px; }
+      .frames figure { margin: 0; flex: 1; }
+      .frames iframe { width: 100%; height: 70px; border: 1px solid rgba(127,127,127,0.4); background: white; }
+      figcaption { font-size: 11px; opacity: 0.7; }
+      #update { display: none; padding: 6px 8px; background: #fff4c2; color: #3a2a00; border-radius: 6px; }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <h1>Forge</h1>
+      <a href="/">Home</a>
+      <a href="/inbox">Inbox</a>
+      <a href="/my-issues">My issues</a>
+      <a href="/settings">Settings</a>
+    </nav>
+    <main>
+      <p id="update"></p>
+      <section>
+        <h2>Host</h2>
+        <dl>
+          <dt>Route</dt><dd id="route"></dd>
+          <dt>data-forge-host</dt><dd id="host"></dd>
+          <dt>Host version</dt><dd id="version">…</dd>
+          <dt>Capabilities</dt><dd id="capabilities">…</dd>
+          <dt>Session</dt><dd id="session">…</dd>
+        </dl>
+      </section>
+      <section>
+        <h2>Sign-in</h2>
+        <button id="begin">Sign in with browser</button>
+        <button id="sign-out">Sign out</button><br />
+        <input id="code" placeholder="Connection code" autocomplete="off" />
+        <button id="complete">Use a connection code</button>
+      </section>
+      <section>
+        <h2>Native</h2>
+        <button id="notify">Show notification (opens /inbox/notified)</button>
+        <button id="window">Open window</button>
+        <button id="runtimes">List local runtimes</button>
+        <button id="badge">Badge 3</button>
+      </section>
+      <section>
+        <h2>Previews</h2>
+        <div class="frames">
+          <figure><iframe id="same-origin" sandbox="" referrerpolicy="no-referrer" title="same-origin"></iframe><figcaption>Same-origin preview route</figcaption></figure>
+          <figure><iframe id="blob" sandbox="" referrerpolicy="no-referrer" title="blob"></iframe><figcaption>blob: preview</figcaption></figure>
+          <figure><iframe id="cross-origin" sandbox="" referrerpolicy="no-referrer" title="cross-origin"></iframe><figcaption>Cross-origin https preview</figcaption></figure>
+        </div>
+      </section>
+      <section>
+        <h2>Events</h2>
+        <div id="log"></div>
+      </section>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id)
+      const log = (line) => {
+        const stamp = new Date().toISOString().slice(11, 19)
+        $("log").textContent = `${stamp} ${line}\n` + $("log").textContent
+      }
+      const host = window.forgeDesktop
+      $("route").textContent = location.pathname + location.search + location.hash
+      for (const link of document.querySelectorAll("nav a")) {
+        if (link.getAttribute("href") === location.pathname) link.setAttribute("aria-current", "page")
+      }
+      const showHostAttribute = () => {
+        $("host").textContent = document.documentElement.dataset.forgeHost ?? "(none)"
+      }
+      showHostAttribute()
+      document.addEventListener("DOMContentLoaded", showHostAttribute)
+      document.addEventListener("securitypolicyviolation", (event) => {
+        log(`CSP blocked ${event.effectiveDirective}: ${event.blockedURI}`)
+      })
+
+      async function refreshSession() {
+        try {
+          const response = await fetch("/api/auth/get-session", { credentials: "include" })
+          const body = await response.json().catch(() => null)
+          $("session").textContent = body?.user?.email ? `signed in as ${body.user.email}` : "signed out"
+        } catch (error) {
+          $("session").textContent = `error: ${error}`
+        }
+      }
+
+      const run = (id, action) =>
+        $(id).addEventListener("click", async () => {
+          try {
+            const result = await action()
+            log(`${id} ok${result === undefined ? "" : ` ${JSON.stringify(result)}`}`)
+          } catch (error) {
+            log(`${id} failed: ${error instanceof Error ? error.message : error}`)
+          }
+        })
+
+      if (!host) {
+        $("version").textContent = "no desktop bridge"
+      } else {
+        host.getRuntime().then((runtime) => {
+          $("version").textContent = runtime.hostVersion
+          $("capabilities").textContent = runtime.capabilities.join(", ")
+        })
+        host.subscribe((event) => {
+          log(`event ${JSON.stringify(event)}`)
+          if (event.type === "navigate") location.assign(event.path)
+          if (event.type === "update-ready") {
+            $("update").style.display = "block"
+            $("update").textContent = `Forge ${event.version} is ready to install.`
+          }
+          if (event.type === "auth-ready") {
+            host.adoptAuthSession().then(({ returnTo }) => location.replace(returnTo), (error) => log(`adopt failed: ${error.message}`))
+          }
+          if (event.type === "auth-session-adopted") location.replace(event.returnTo)
+          if (event.type === "auth-signed-out") refreshSession()
+        })
+        run("begin", () => host.beginAuth({ returnTo: "/inbox" }))
+        run("complete", () => host.completeAuth({ token: $("code").value.trim() }))
+        run("sign-out", async () => {
+          await host.signOut()
+          await refreshSession()
+        })
+        run("notify", () =>
+          host.showNotification({ id: crypto.randomUUID(), title: "Forge acceptance", body: "Click to open /inbox/notified", path: "/inbox/notified" })
+        )
+        run("window", () => host.openWindow("/my-issues"))
+        run("runtimes", () => host.listLocalRuntimes())
+        run("badge", () => host.setUnreadCount(3))
+      }
+      refreshSession()
+
+      $("same-origin").src = "/preview/sample"
+      $("blob").src = URL.createObjectURL(new Blob(["<p>blob preview</p>"], { type: "text/html" }))
+      $("cross-origin").src = window.FORGE_ACCEPTANCE_CROSS_ORIGIN ?? "https://localhost:47444/preview.html"
+    </script>
+  </body>
+</html>

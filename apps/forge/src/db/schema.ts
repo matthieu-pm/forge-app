@@ -1737,6 +1737,7 @@ export const desktopReleaseArtifacts = pgTable(
     sha256: text("sha256").notNull(),
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
     notarizationRef: text("notarization_ref"),
+    updaterSignature: text("updater_signature"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -1761,7 +1762,7 @@ export const desktopReleaseArtifacts = pgTable(
     ),
     kindCheck: check(
       "desktop_release_artifacts_kind_check",
-      sql`${table.kind} in ('dmg', 'zip')`
+      sql`${table.kind} in ('dmg', 'zip', 'tar.gz')`
     ),
     sizeCheck: check(
       "desktop_release_artifacts_size_check",
@@ -1770,6 +1771,10 @@ export const desktopReleaseArtifacts = pgTable(
     shaCheck: check(
       "desktop_release_artifacts_sha256_check",
       sql`${table.sha256} ~ '^[0-9a-f]{64}$'`
+    ),
+    updaterSignatureCheck: check(
+      "desktop_release_artifacts_updater_signature_check",
+      sql`(${table.kind} = 'tar.gz') = (${table.updaterSignature} is not null)`
     ),
   })
 )

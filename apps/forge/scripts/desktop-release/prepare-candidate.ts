@@ -14,6 +14,13 @@ import { validateReleaseEnvironment } from "../lib/script-environment"
 validateReleaseEnvironment("prepare")
 
 type Architecture = "arm64" | "x64"
+type ArtifactKind = "dmg" | "zip" | "tar.gz"
+
+// The Tauri host's Rust target for each Electron architecture name.
+const tauriTargets: Record<Architecture, string> = {
+  arm64: "aarch64-apple-darwin",
+  x64: "x86_64-apple-darwin",
+}
 
 function argument(name: string) {
   const index = process.argv.indexOf(name)
@@ -41,6 +48,10 @@ const architecture = argument("--arch")
 if (architecture !== "arm64" && architecture !== "x64") {
   throw new Error("--arch must be arm64 or x64.")
 }
+const host = argument("--host") ?? "electron"
+if (host !== "electron" && host !== "tauri") {
+  throw new Error("--host must be electron or tauri.")
+}
 
 const packageRoot = resolve(import.meta.dirname, "../..")
 const packageJson = JSON.parse(
@@ -51,14 +62,16 @@ if (!/^\d+\.\d+\.\d+$/.test(version)) {
   throw new Error("The Forge package version must be semantic.")
 }
 
-const packagedInfoPlist = resolve(
-  packageRoot,
-  "out",
-  `Forge-darwin-${architecture}`,
-  "Forge.app",
-  "Contents",
-  "Info.plist"
+// `tauri build --target <triple>` writes the bundles under the workspace target.
+const tauriBundleRoot = resolve(
+  argument("--bundle-dir") ??
+    resolve(packageRoot, "../../target", tauriTargets[architecture], "release/bundle")
 )
+const packagedApp =
+  host === "tauri"
+    ? resolve(tauriBundleRoot, "macos", "Forge.app")
+    : resolve(packageRoot, "out", `Forge-darwin-${architecture}`, "Forge.app")
+const packagedInfoPlist = resolve(packagedApp, "Contents", "Info.plist")
 const { stdout: packagedVersion } = await execa("plutil", [
   "-extract",
   "CFBundleShortVersionString",
@@ -73,7 +86,9 @@ if (packagedVersion.trim() !== version) {
   )
 }
 
-const outputFiles = await filesUnder(resolve(packageRoot, "out/make"))
+const outputFiles = await filesUnder(
+  host === "tauri" ? tauriBundleRoot : resolve(packageRoot, "out/make")
+)
 const candidateDirectory = resolve(
   packageRoot,
   "release-candidate/darwin",
@@ -81,10 +96,12 @@ const candidateDirectory = resolve(
 )
 await mkdir(candidateDirectory, { recursive: true })
 
-const artifacts = []
-for (const kind of ["dmg", "zip"] as const) {
-  const matches = outputFiles.filter(
-    (path) => extname(path).toLowerCase() === `.${kind}`
+function singleOutput(kind: ArtifactKind) {
+  const suffix = kind === "tar.gz" ? ".app.tar.gz" : `.${kind}`
+  const matches = outputFiles.filter((path) =>
+    kind === "tar.gz"
+      ? path.toLowerCase().endsWith(suffix)
+      : extname(path).toLowerCase() === suffix
   )
   if (matches.length !== 1) {
     throw new Error(
@@ -93,11 +110,40 @@ for (const kind of ["dmg", "zip"] as const) {
         .join(", ")}`
     )
   }
+  return matches[0]
+}
 
-  const source = matches[0]
-  const fileName = `Forge-${version}-${architecture}.${kind}`
+// The Tauri bundler makes no ZIP. Squirrel.Mac clients of the Electron app
+// update through this one, so it holds the Tauri app, archived as
+// electron-forge's ZIP maker does.
+async function tauriZip(destination: string) {
+  await execa("ditto", [
+    "-c",
+    "-k",
+    "--sequesterRsrc",
+    "--keepParent",
+    packagedApp,
+    destination,
+  ])
+}
+
+const kinds: Array<ArtifactKind> =
+  host === "tauri" ? ["dmg", "zip", "tar.gz"] : ["dmg", "zip"]
+const artifacts = []
+for (const kind of kinds) {
+  const extension = kind === "tar.gz" ? "app.tar.gz" : kind
+  const fileName = `Forge-${version}-${architecture}.${extension}`
   const destination = resolve(candidateDirectory, fileName)
-  await copyFile(source, destination)
+  if (host === "tauri" && kind === "zip") {
+    await tauriZip(destination)
+  } else {
+    await copyFile(singleOutput(kind), destination)
+  }
+  // The updater verifies this minisign signature with its embedded key.
+  const signature =
+    kind === "tar.gz"
+      ? (await readFile(`${singleOutput(kind)}.sig`, "utf8")).trim()
+      : undefined
   const fileStat = await stat(destination)
   const checksum = await sha256(destination)
   const objectKey = `desktop/v${version}/darwin/${architecture}/${fileName}`
@@ -112,6 +158,7 @@ for (const kind of ["dmg", "zip"] as const) {
     sizeBytes: fileStat.size,
     notarizationRef:
       process.env.FORGE_NOTARIZATION_REF ?? process.env.CI_JOB_URL ?? undefined,
+    signature,
   })
 }
 
@@ -124,4 +171,4 @@ await writeFile(
   `${artifacts.map((artifact) => `${artifact.sha256}  ${artifact.fileName}`).join("\n")}\n`
 )
 
-console.log(`Prepared Forge v${version} for ${architecture}.`)
+console.log(`Prepared Forge v${version} (${host}) for ${architecture}.`)

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Connect Forge desktop</title>
+    <style>
+      body { font: 14px -apple-system, system-ui, sans-serif; max-width: 380px; margin: 60px auto; }
+      input, button { font: inherit; display: block; width: 100%; margin: 6px 0; box-sizing: border-box; }
+      code { display: block; word-break: break-all; background: #f1f1f1; padding: 8px; }
+      #error { color: #b00020; }
+    </style>
+  </head>
+  <body>
+    <!-- Stands in for the React /auth/desktop page (milestone 4b): sign in on
+         the Rust server, transfer the session with the app's PKCE query, then
+         open the callback link and show the connection code, as
+         @better-auth/electron's ensureElectronRedirect does. -->
+    <h1>Connect Forge desktop</h1>
+    <form id="form">
+      <input id="email" type="email" placeholder="Email" autocomplete="username" required />
+      <input id="password" type="password" placeholder="Password" autocomplete="current-password" required />
+      <label><input id="open-app" type="checkbox" checked style="display:inline;width:auto" /> Reopen Forge automatically</label>
+      <button>Sign in and connect</button>
+    </form>
+    <p id="error"></p>
+    <div id="result" hidden>
+      <p>If Forge did not reopen, copy this connection code and choose “Use a connection code” in the desktop app.</p>
+      <code id="code"></code>
+    </div>
+    <script>
+      const query = new URLSearchParams(location.search)
+      document.getElementById("form").addEventListener("submit", async (event) => {
+        event.preventDefault()
+        document.getElementById("error").textContent = ""
+        const signIn = await fetch("/api/auth/sign-in/email", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            email: document.getElementById("email").value,
+            password: document.getElementById("password").value,
+          }),
+        })
+        if (!signIn.ok) {
+          document.getElementById("error").textContent = `Sign-in failed (${signIn.status}).`
+          return
+        }
+        const transferQuery = new URLSearchParams()
+        for (const key of ["client_id", "state", "code_challenge", "code_challenge_method"]) {
+          if (query.get(key)) transferQuery.set(key, query.get(key))
+        }
+        const transfer = await fetch(`/api/auth/electron/transfer-user?${transferQuery}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          credentials: "include",
+          body: "{}",
+        })
+        const body = await transfer.json().catch(() => ({}))
+        if (!transfer.ok || !body.electron_authorization_code) {
+          document.getElementById("error").textContent = `Transfer failed (${transfer.status}).`
+          return
+        }
+        const code = body.electron_authorization_code
+        document.getElementById("code").textContent = code
+        document.getElementById("result").hidden = false
+        const scheme = query.get("callback_protocol") || "com.forge.desktop"
+        if (document.getElementById("open-app").checked) {
+          location.replace(`${scheme}://auth/callback#token=${code}`)
+        }
+      })
+    </script>
+  </body>
+</html>

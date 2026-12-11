@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { loadLegacyPreviewContext } from "./legacy-import-state"
+// Registers the TanStack Start functions these tests exercise.
+import "./legacy-import-state.start"
 
 const mocks = vi.hoisted(() => ({
   actor: vi.fn(),

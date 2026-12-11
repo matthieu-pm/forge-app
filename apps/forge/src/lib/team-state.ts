@@ -1,13 +1,5 @@
-import { createServerFn } from "@tanstack/react-start"
 import { protectedSessionEpoch } from "./protected-session"
 
-import {
-  createTeamInputSchema,
-  deleteTeamInputSchema,
-  teamLifecycleSchema,
-  teamMutationInputSchema,
-  updateTeamInputSchema,
-} from "@/lib/team-contract"
 import {
   serverCall,
   ServerCallError,
@@ -15,43 +7,14 @@ import {
   type CallData,
   type CallResult,
 } from "@/lib/server-transport/transport"
-
-const createTeamOnStart = createServerFn({ method: "POST" })
-  .validator(createTeamInputSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { createTeamForRequest }] = await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/lib/team-server"),
-    ])
-
-    return createTeamForRequest(getRequest(), data)
-  })
-export const createTeam = serverCall(createTeamOnStart, createTeamOnRust)
-
-const loadTeamsOnStart = createServerFn({ method: "GET" }).handler(async () => {
-  const [{ getRequest }, { listTeamsForRequest }] = await Promise.all([
-    import("@tanstack/react-start/server"),
-    import("@/lib/team-server"),
-  ])
-
-  return listTeamsForRequest(getRequest())
-})
-export const loadTeams = serverCall(loadTeamsOnStart, loadTeamsOnRust)
-
-const loadTeamDirectoryOnStart = createServerFn({ method: "GET" })
-  .validator(teamLifecycleSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { getTeamDirectoryForRequest }] = await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/lib/team-server"),
-    ])
-
-    return getTeamDirectoryForRequest(getRequest(), data)
-  })
-export const loadTeamDirectory = serverCall(
-  loadTeamDirectoryOnStart,
-  loadTeamDirectoryOnRust
-)
+import type * as Start from "./team-state.start"
+export const createTeam =
+  serverCall<typeof Start.createTeamOnStart>(createTeamOnRust)
+export const loadTeams =
+  serverCall<typeof Start.loadTeamsOnStart>(loadTeamsOnRust)
+export const loadTeamDirectory = serverCall<
+  typeof Start.loadTeamDirectoryOnStart
+>(loadTeamDirectoryOnRust)
 
 type TeamList = Awaited<ReturnType<typeof loadTeams>>
 
@@ -77,99 +40,19 @@ export function listTeams(): Promise<TeamList> {
   pendingClientTeamList = request
   return request
 }
-
-const getTeamOnStart = createServerFn({ method: "GET" })
-  .validator((input: { slug: string }) => ({
-    slug: input.slug.trim().toLowerCase(),
-  }))
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { getTeamForRequest }] = await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/lib/team-server"),
-    ])
-
-    return getTeamForRequest(getRequest(), data.slug)
-  })
-export const getTeam = serverCall(getTeamOnStart, getTeamOnRust)
-
-const getTeamRouteStateOnStart = createServerFn({ method: "GET" })
-  .validator((input: { slug: string }) => ({
-    slug: input.slug.trim().toLowerCase(),
-  }))
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { getTeamRouteStateForRequest }] = await Promise.all(
-      [import("@tanstack/react-start/server"), import("@/lib/team-server")]
-    )
-
-    return getTeamRouteStateForRequest(getRequest(), data.slug)
-  })
-export const getTeamRouteState = serverCall(
-  getTeamRouteStateOnStart,
-  getTeamRouteStateOnRust
-)
-
-const deleteTeamOnStart = createServerFn({ method: "POST" })
-  .validator(deleteTeamInputSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { deleteTeamForRequest }] = await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/lib/team-server"),
-    ])
-
-    return deleteTeamForRequest(getRequest(), data)
-  })
-export const deleteTeam = serverCall(deleteTeamOnStart, deleteTeamOnRust)
-
-const restoreTeamOnStart = createServerFn({ method: "POST" })
-  .validator(teamMutationInputSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { restoreTeamForRequest }] = await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/lib/team-server"),
-    ])
-
-    return restoreTeamForRequest(getRequest(), data)
-  })
-export const restoreTeam = serverCall(restoreTeamOnStart, restoreTeamOnRust)
-
-const leaveTeamOnStart = createServerFn({ method: "POST" })
-  .validator(teamMutationInputSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { leaveTeamForRequest }] = await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/lib/team-server"),
-    ])
-
-    return leaveTeamForRequest(getRequest(), data)
-  })
-export const leaveTeam = serverCall(leaveTeamOnStart, leaveTeamOnRust)
-
-const updateTeamOnStart = createServerFn({ method: "POST" })
-  .validator(updateTeamInputSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { updateTeamForRequest }] = await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/lib/team-server"),
-    ])
-
-    return updateTeamForRequest(getRequest(), data)
-  })
-export const updateTeam = serverCall(updateTeamOnStart, updateTeamOnRust)
-
-const joinTeamOnStart = createServerFn({ method: "POST" })
-  .validator(teamMutationInputSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { requireSessionActor }, application] =
-      await Promise.all([
-        import("@tanstack/react-start/server"),
-        import("@/adapters/auth/session-actor.server"),
-        import("@/application/teams/teams.server"),
-      ])
-    return application.joinTeam(await requireSessionActor(getRequest()), {
-      slug: data.slug,
-    })
-  })
-export const joinTeam = serverCall(joinTeamOnStart, joinTeamOnRust)
+export const getTeam = serverCall<typeof Start.getTeamOnStart>(getTeamOnRust)
+export const getTeamRouteState = serverCall<
+  typeof Start.getTeamRouteStateOnStart
+>(getTeamRouteStateOnRust)
+export const deleteTeam =
+  serverCall<typeof Start.deleteTeamOnStart>(deleteTeamOnRust)
+export const restoreTeam =
+  serverCall<typeof Start.restoreTeamOnStart>(restoreTeamOnRust)
+export const leaveTeam =
+  serverCall<typeof Start.leaveTeamOnStart>(leaveTeamOnRust)
+export const updateTeam =
+  serverCall<typeof Start.updateTeamOnStart>(updateTeamOnRust)
+export const joinTeam = serverCall<typeof Start.joinTeamOnStart>(joinTeamOnRust)
 
 function teamPath(slug: string, action = "") {
   return `/api/workspace/teams/${encodeURIComponent(slug.trim().toLowerCase())}${action}`
@@ -203,10 +86,10 @@ async function teamAccess<T>(call: Promise<T>, action: string) {
 async function createTeamOnRust({
   data,
 }: {
-  data: CallData<typeof createTeamOnStart>
-}): Promise<CallResult<typeof createTeamOnStart>> {
+  data: CallData<typeof Start.createTeamOnStart>
+}): Promise<CallResult<typeof Start.createTeamOnStart>> {
   return teamAccess(
-    rustRequest<CallResult<typeof createTeamOnStart>>(
+    rustRequest<CallResult<typeof Start.createTeamOnStart>>(
       "POST",
       "/api/workspace/teams",
       { body: data }
@@ -216,12 +99,14 @@ async function createTeamOnRust({
 }
 
 type TeamPage = {
-  items: CallResult<typeof loadTeamsOnStart>
+  items: CallResult<typeof Start.loadTeamsOnStart>
   nextCursor: string | null
 }
 
-async function loadTeamsOnRust(): Promise<CallResult<typeof loadTeamsOnStart>> {
-  const items: CallResult<typeof loadTeamsOnStart> = []
+async function loadTeamsOnRust(): Promise<
+  CallResult<typeof Start.loadTeamsOnStart>
+> {
+  const items: CallResult<typeof Start.loadTeamsOnStart> = []
   let cursor: string | null = null
   do {
     const page: TeamPage = await rustRequest<TeamPage>(
@@ -238,8 +123,8 @@ async function loadTeamsOnRust(): Promise<CallResult<typeof loadTeamsOnStart>> {
 async function loadTeamDirectoryOnRust({
   data,
 }: {
-  data: CallData<typeof loadTeamDirectoryOnStart>
-}): Promise<CallResult<typeof loadTeamDirectoryOnStart>> {
+  data: CallData<typeof Start.loadTeamDirectoryOnStart>
+}): Promise<CallResult<typeof Start.loadTeamDirectoryOnStart>> {
   return rustRequest("GET", "/api/workspace/team-directory", {
     query: { lifecycle: data },
   })
@@ -248,26 +133,26 @@ async function loadTeamDirectoryOnRust({
 async function getTeamOnRust({
   data,
 }: {
-  data: CallData<typeof getTeamOnStart>
-}): Promise<CallResult<typeof getTeamOnStart>> {
+  data: CallData<typeof Start.getTeamOnStart>
+}): Promise<CallResult<typeof Start.getTeamOnStart>> {
   return rustRequest("GET", teamPath(data.slug))
 }
 
 async function getTeamRouteStateOnRust({
   data,
 }: {
-  data: CallData<typeof getTeamRouteStateOnStart>
-}): Promise<CallResult<typeof getTeamRouteStateOnStart>> {
+  data: CallData<typeof Start.getTeamRouteStateOnStart>
+}): Promise<CallResult<typeof Start.getTeamRouteStateOnStart>> {
   return rustRequest("GET", teamPath(data.slug, "/route-state"))
 }
 
 async function deleteTeamOnRust({
   data,
 }: {
-  data: CallData<typeof deleteTeamOnStart>
-}): Promise<CallResult<typeof deleteTeamOnStart>> {
+  data: CallData<typeof Start.deleteTeamOnStart>
+}): Promise<CallResult<typeof Start.deleteTeamOnStart>> {
   return teamAccess(
-    rustRequest<CallResult<typeof deleteTeamOnStart>>(
+    rustRequest<CallResult<typeof Start.deleteTeamOnStart>>(
       "POST",
       teamPath(data.slug, "/archive"),
       { body: { confirmationName: data.confirmationName } }
@@ -279,10 +164,10 @@ async function deleteTeamOnRust({
 async function restoreTeamOnRust({
   data,
 }: {
-  data: CallData<typeof restoreTeamOnStart>
-}): Promise<CallResult<typeof restoreTeamOnStart>> {
+  data: CallData<typeof Start.restoreTeamOnStart>
+}): Promise<CallResult<typeof Start.restoreTeamOnStart>> {
   return teamAccess(
-    rustRequest<CallResult<typeof restoreTeamOnStart>>(
+    rustRequest<CallResult<typeof Start.restoreTeamOnStart>>(
       "POST",
       teamPath(data.slug, "/restore")
     ),
@@ -293,10 +178,10 @@ async function restoreTeamOnRust({
 async function leaveTeamOnRust({
   data,
 }: {
-  data: CallData<typeof leaveTeamOnStart>
-}): Promise<CallResult<typeof leaveTeamOnStart>> {
+  data: CallData<typeof Start.leaveTeamOnStart>
+}): Promise<CallResult<typeof Start.leaveTeamOnStart>> {
   return teamAccess(
-    rustRequest<CallResult<typeof leaveTeamOnStart>>(
+    rustRequest<CallResult<typeof Start.leaveTeamOnStart>>(
       "POST",
       teamPath(data.slug, "/leave")
     ),
@@ -307,10 +192,10 @@ async function leaveTeamOnRust({
 async function updateTeamOnRust({
   data,
 }: {
-  data: CallData<typeof updateTeamOnStart>
-}): Promise<CallResult<typeof updateTeamOnStart>> {
+  data: CallData<typeof Start.updateTeamOnStart>
+}): Promise<CallResult<typeof Start.updateTeamOnStart>> {
   return teamAccess(
-    rustRequest<CallResult<typeof updateTeamOnStart>>(
+    rustRequest<CallResult<typeof Start.updateTeamOnStart>>(
       "POST",
       teamPath(data.slug),
       { body: { settings: data.settings } }
@@ -322,7 +207,7 @@ async function updateTeamOnRust({
 async function joinTeamOnRust({
   data,
 }: {
-  data: CallData<typeof joinTeamOnStart>
-}): Promise<CallResult<typeof joinTeamOnStart>> {
+  data: CallData<typeof Start.joinTeamOnStart>
+}): Promise<CallResult<typeof Start.joinTeamOnStart>> {
   return rustRequest("POST", teamPath(data.slug, "/join"))
 }

@@ -10,6 +10,8 @@ vi.mock("@tanstack/react-router", () => ({
   createRouter: mocks.createRouter,
 }))
 
+vi.mock("./lib/server-transport/start-functions", () => ({}))
+
 vi.mock("./routeTree.gen", () => ({
   routeTree: {},
 }))

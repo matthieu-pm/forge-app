@@ -1,10 +1,3 @@
-import { createServerFn } from "@tanstack/react-start"
-
-import {
-  inviteWorkspaceMemberInputSchema,
-  manageWorkspaceAccessInputSchema,
-  retryInvitationDeliveryInputSchema,
-} from "@/lib/member-contract"
 import {
   serverCall,
   inBand,
@@ -12,73 +5,22 @@ import {
   type CallData,
   type CallResult,
 } from "@/lib/server-transport/transport"
-
-const loadWorkspaceAccessOnStart = createServerFn({ method: "GET" }).handler(
-  async () => {
-    const [{ getRequest }, { getWorkspaceAccessForRequest }] =
-      await Promise.all([
-        import("@tanstack/react-start/server"),
-        import("@/lib/member-server"),
-      ])
-
-    return getWorkspaceAccessForRequest(getRequest())
-  }
-)
-export const loadWorkspaceAccess = serverCall(
-  loadWorkspaceAccessOnStart,
-  loadWorkspaceAccessOnRust
-)
-
-const inviteWorkspaceMemberOnStart = createServerFn({ method: "POST" })
-  .validator(inviteWorkspaceMemberInputSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { inviteWorkspaceMemberForRequest }] =
-      await Promise.all([
-        import("@tanstack/react-start/server"),
-        import("@/lib/member-server"),
-      ])
-
-    return inviteWorkspaceMemberForRequest(getRequest(), data)
-  })
-export const inviteWorkspaceMember = serverCall(
-  inviteWorkspaceMemberOnStart,
-  inviteWorkspaceMemberOnRust
-)
-
-const manageWorkspaceAccessOnStart = createServerFn({ method: "POST" })
-  .validator(manageWorkspaceAccessInputSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { manageWorkspaceAccessForRequest }] =
-      await Promise.all([
-        import("@tanstack/react-start/server"),
-        import("@/lib/member-server"),
-      ])
-
-    return manageWorkspaceAccessForRequest(getRequest(), data)
-  })
-export const manageWorkspaceAccess = serverCall(
-  manageWorkspaceAccessOnStart,
-  manageWorkspaceAccessOnRust
-)
-
-const retryInvitationDeliveryOnStart = createServerFn({ method: "POST" })
-  .validator(retryInvitationDeliveryInputSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { retryInvitationDeliveryForRequest }] =
-      await Promise.all([
-        import("@tanstack/react-start/server"),
-        import("@/lib/member-server"),
-      ])
-
-    return retryInvitationDeliveryForRequest(getRequest(), data)
-  })
-export const retryInvitationDelivery = serverCall(
-  retryInvitationDeliveryOnStart,
-  retryInvitationDeliveryOnRust
-)
+import type * as Start from "./member-state.start"
+export const loadWorkspaceAccess = serverCall<
+  typeof Start.loadWorkspaceAccessOnStart
+>(loadWorkspaceAccessOnRust)
+export const inviteWorkspaceMember = serverCall<
+  typeof Start.inviteWorkspaceMemberOnStart
+>(inviteWorkspaceMemberOnRust)
+export const manageWorkspaceAccess = serverCall<
+  typeof Start.manageWorkspaceAccessOnStart
+>(manageWorkspaceAccessOnRust)
+export const retryInvitationDelivery = serverCall<
+  typeof Start.retryInvitationDeliveryOnStart
+>(retryInvitationDeliveryOnRust)
 
 async function loadWorkspaceAccessOnRust(): Promise<
-  CallResult<typeof loadWorkspaceAccessOnStart>
+  CallResult<typeof Start.loadWorkspaceAccessOnStart>
 > {
   return rustRequest("GET", "/api/workspace/members")
 }
@@ -86,10 +28,10 @@ async function loadWorkspaceAccessOnRust(): Promise<
 async function inviteWorkspaceMemberOnRust({
   data,
 }: {
-  data: CallData<typeof inviteWorkspaceMemberOnStart>
-}): Promise<CallResult<typeof inviteWorkspaceMemberOnStart>> {
+  data: CallData<typeof Start.inviteWorkspaceMemberOnStart>
+}): Promise<CallResult<typeof Start.inviteWorkspaceMemberOnStart>> {
   return inBand(
-    rustRequest<CallResult<typeof inviteWorkspaceMemberOnStart>>(
+    rustRequest<CallResult<typeof Start.inviteWorkspaceMemberOnStart>>(
       "POST",
       "/api/workspace/invitations",
       { body: { email: data.email, role: data.role } }
@@ -99,15 +41,15 @@ async function inviteWorkspaceMemberOnRust({
 }
 
 type Delivery = Extract<
-  CallResult<typeof inviteWorkspaceMemberOnStart>,
+  CallResult<typeof Start.inviteWorkspaceMemberOnStart>,
   { ok: true }
 >["delivery"]
 
 async function manageWorkspaceAccessOnRust({
   data,
 }: {
-  data: CallData<typeof manageWorkspaceAccessOnStart>
-}): Promise<CallResult<typeof manageWorkspaceAccessOnStart>> {
+  data: CallData<typeof Start.manageWorkspaceAccessOnStart>
+}): Promise<CallResult<typeof Start.manageWorkspaceAccessOnStart>> {
   return inBand(
     (async () => {
       switch (data.action) {
@@ -148,10 +90,10 @@ async function manageWorkspaceAccessOnRust({
 async function retryInvitationDeliveryOnRust({
   data,
 }: {
-  data: CallData<typeof retryInvitationDeliveryOnStart>
-}): Promise<CallResult<typeof retryInvitationDeliveryOnStart>> {
+  data: CallData<typeof Start.retryInvitationDeliveryOnStart>
+}): Promise<CallResult<typeof Start.retryInvitationDeliveryOnStart>> {
   return inBand(
-    rustRequest<CallResult<typeof retryInvitationDeliveryOnStart>>(
+    rustRequest<CallResult<typeof Start.retryInvitationDeliveryOnStart>>(
       "POST",
       "/api/workspace/invitations/retry",
       { body: { businessRunId: data.businessRunId } }

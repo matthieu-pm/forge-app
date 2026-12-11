@@ -10,6 +10,8 @@ pub mod call_providers;
 mod calls;
 mod definitions;
 mod desktop_auth;
+pub mod desktop_document_policy;
+pub mod desktop_releases;
 pub mod desktop_retention;
 mod documents;
 pub mod files;
@@ -34,6 +36,7 @@ mod projects;
 mod public_api;
 pub mod retention;
 pub mod sla;
+pub mod spa;
 pub mod state;
 mod teams;
 mod templates;
@@ -391,6 +394,10 @@ pub fn router_with_state(state: state::AppState) -> Router {
         .route("/api/auth/sign-out", axum::routing::post(auth::signout))
         .route("/api/auth/verify-email", get(auth::verify_email))
         .route(
+            "/api/auth/change-email",
+            axum::routing::post(auth::change_email),
+        )
+        .route(
             "/api/auth/send-verification-email",
             axum::routing::post(auth::send_verification),
         )
@@ -478,6 +485,26 @@ pub fn router_with_state(state: state::AppState) -> Router {
             "/api/agent/runtime/openai/{*path}",
             axum::routing::any(model_proxy::route),
         )
+        .route(
+            "/api/internal/desktop/releases",
+            post(desktop_releases::register),
+        )
+        .route(
+            "/api/internal/desktop/releases/{version}/promote",
+            post(desktop_releases::promote),
+        )
+        .route(
+            "/api/internal/desktop/releases/{version}/pause",
+            post(desktop_releases::pause),
+        )
+        .route(
+            "/api/desktop/updates/darwin/{arch}",
+            get(desktop_releases::electron_feed),
+        )
+        .route(
+            "/api/desktop/updates/tauri/darwin/{arch}/{current_version}",
+            get(desktop_releases::tauri_feed),
+        )
         .route("/api/health/live", get(live))
         .route("/api/health/ready", get(ready))
         .route("/api/files/{*path}", axum::routing::any(files::handle))
@@ -520,7 +547,11 @@ pub fn router_with_state(state: state::AppState) -> Router {
         )
         .merge(auth_routes)
         .merge(api_routes)
+        .fallback(spa::serve)
         .with_state(state)
+        .layer(axum::middleware::from_fn(
+            desktop_document_policy::desktop_document_policy,
+        ))
 }
 
 fn health_response(code: &str, status: StatusCode) -> Response {

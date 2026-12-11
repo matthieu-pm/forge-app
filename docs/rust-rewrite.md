@@ -118,10 +118,11 @@ gate pass.
 | 3b15 | Operations monitor, alert receipts, internal diagnostics and telemetry transport | Passed |
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Passed |
 | 4a | Existing React server-call adapters and missing Rust feature contracts | Passed |
-| 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
+| 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Passed |
 | 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Passed |
-| 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Pending |
-| 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Pending |
+| 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Passed |
+| 4e1 | Desktop release, update and operator routes | Passed |
+| 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Passed for the integration gate; interactive packaged checks skipped (see 4e) |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
@@ -3815,3 +3816,685 @@ sessions' builds had resumed, and the load average was 26 to 30. Log:
 source-fixture checks, the JS reference suites, the three TypeScript checks and
 the Tauri build. The commit touches none of their inputs, so their results
 above still stand.
+
+### Milestone 4d
+
+The Tauri host now signs in through the system browser, restores the session at
+startup, and runs the local Codex CLI. Both sit behind the same `ForgeHost` /
+`window.forgeDesktop` commands as 4c. The runtime now advertises `browser-auth`
+and `local-agent-runtimes`, so the React UI uses the desktop sign-in and local
+ChatGPT runs as it does under Electron.
+
+- `src/auth` ports `desktop-auth.ts` and the `@better-auth/electron` main-process
+  client. `begin` opens `/auth/desktop` with a 16-character state and a padded
+  S256 challenge. A `com.forge.desktop://auth/callback#token=…` link (through
+  `RunEvent::Opened`) or a pasted connection code is redeemed at
+  `/api/auth/electron/token`. The request sends the stored cookies,
+  `electron-origin: com.forge.desktop:/` and `x-skip-oauth-proxy`. The cookie jar
+  keeps Electron's JSON format and Set-Cookie rules, including a zero `Max-Age`
+  falling back to `Expires`. It is stored in the Keychain (`forge.cookie`, one
+  generic-password service per bundle identifier) instead of `safeStorage`.
+- `auth-ready` goes to the initiating window while it exists, otherwise to the
+  focused one. `adopt` checks `/api/auth/get-session`, replaces only
+  `better-auth.*` / `__Secure-better-auth.*` cookies in the WKWebView store
+  (host-only, HttpOnly, SameSite=Lax), and returns `returnTo` only to the
+  initiating window. Before the first window loads its route, the host restores
+  the stored session into the cookie store, without network access. Sign-out
+  clears the jar before the request, so it succeeds offline. Server errors are
+  sent to the focused window as `auth-error`.
+- The renderer and native requests use the user agent `… Forge-Desktop/<version>`.
+  `host-platform.ts` uses it to recognize the desktop host before the bridge
+  answers. The account sessions list shows it as "Forge Desktop".
+- `src/codex` ports `model-broker`:
+  - `discovery`: the same trusted locations and ownership/permission checks, and
+    a minimal environment.
+  - `process`: a JSON-lines child in its own process group. It stops with
+    SIGTERM to the group, then SIGKILL after 2 s. Limits: 15 s requests,
+    1,000,000-byte lines, 20 invalid lines.
+  - `app_server`: read-only turns, user-reviewed approvals and the three Forge
+    read tools.
+  - `chatgpt`: the loopback OAuth/OIDC plan connection. The profile is in the
+    Keychain; the registration and host id are 0600 files.
+  - `broker`: one app-server for all runs. Events go only to the window that
+    started the run. Approvals (5 min) and tool calls (60 s) have host-issued
+    ids, belong to one run and are consumed on first use. Attachments are
+    written as 0400 files in a 0700 `agent-runs/<runId>` directory.
+  `RunEvent::Exit` stops the process group before the host exits.
+
+Parity table:
+
+| Electron behavior | Tauri implementation | Test |
+| --- | --- | --- |
+| `requestAuth`: state, padded verifier and challenge, `/auth/desktop` query order | `protocol::Transaction`, `authorization_url` | `desktop-auth-contract.test.ts` (Electron client); `auth::protocol::tests`; `auth::tests` |
+| `authenticate`: `decodeURIComponent`, base64url payload, one-shot verifier, request body and headers | `BrowserAuth::authenticate`, `fetch` | Shared fixture `desktop-auth-contract.json` in both languages; `auth::tests` against a fake of the Rust 1d endpoints |
+| `getSetCookie` / `getCookie` / `hasBetterAuthCookies` jar | `auth::cookies` | Shared fixture merges; `auth::cookies::tests` |
+| `replaceRendererAuthCookies` on adopt, restore and sign-out | `RendererCookies` over `Webview::cookies` / `set_cookie` / `delete_cookie` | `auth::tests`; `ipc_tests` through the ACL |
+| Initiating-window binding of `auth-ready` and `returnTo` | Pending window label; `HostWindows::has_window` | `auth::tests`; `ipc_tests::signs_in_adopts_and_signs_out_through_the_bridge` |
+| Startup `restore`; offline `signOut` | `create_prepared` restores before the first load; jar cleared before the request | `auth::tests` restart and offline cases |
+| Callback deep links | `RunEvent::Opened` → `handle_opened_url` | `ipc_tests::routes_authorization_callbacks_and_product_links_opened_by_macos` |
+| CLI discovery and sanitized environment | `codex::discovery` | `codex::discovery::tests` |
+| Process supervision, group kill, protocol limits | `codex::process` | `codex::tests` with a fake `codex` script: crash, oversized, invalid, silent, group cleanup |
+| App-server requests, model list, plan token restart | `codex::app_server` | `codex::tests` |
+| Broker: run binding, approvals, tool calls, cancel, abandoned tool calls, attachments | `codex::broker` | `codex::tests`; `ipc_tests::runs_codex_for_the_starting_window_and_stops_it_on_quit` |
+| Event normalization | `codex::normalizer` | `codex::normalizer::tests` |
+| ChatGPT plan OAuth | `codex::chatgpt` | Unit tests for registration, model parsing and token rules; the live flow is not run |
+
+Differences from Electron:
+
+- Intentional deviation from strict parity, decided by the user: the Tauri
+  host accepts both callback links and the pasted connection code. Electron
+  never handles `com.forge.desktop` callback links: `setupMain` is called with
+  `csp: false` and no `scheme: true`, so `registerProtocolScheme` never runs,
+  and only the pasted code completes sign-in. A callback link gets the same
+  checks as a pasted code:
+  - PKCE: the code is redeemed only with the S256 verifier the host generated
+    for that request, and the server checks it against the challenge.
+  - Single use: each `begin` clears earlier verifiers, and a verifier is
+    removed on its first use. The server also consumes its ticket. A replayed
+    or unsolicited callback finds no verifier and is rejected without a
+    request.
+  - Window binding: `auth-ready` and `returnTo` go only to the window that
+    started the request.
+  - Only the build's own scheme and the exact `auth/callback` path with a
+    `#token=` fragment are accepted. A release build ignores `.dev` links.
+- Unbundled development binaries cannot own a URL scheme on macOS. Development
+  builds use the pasted connection code, as Electron development did. The `.dev`
+  scheme needs a bundled build (4e).
+- After a crash, the app-server is re-initialized when it restarts. Electron
+  restarts the process without re-sending `initialize`.
+- On quit, the host waits up to the 2 s grace period and then sends SIGKILL to
+  the group. Electron's escalation timer is unref'd and does not run at exit.
+- When no window is focused, auth errors from callback links go to the first
+  window, as other focused-window events do in 4c.
+- Not ported because nothing reads them: the `user-image://` proxy and the
+  `get-session` local cache.
+
+Verification ran with the integration branch merged at `691966f`. The commit sits
+on `89bc313`, which since then only changes `forge-store` (not a `forge-desktop`
+dependency) and the documentation. The full `rewrite:verify` gate was not run
+here; it is left to the integration run.
+
+- `cargo test -p forge-desktop`: 88 tests pass, 42 of them new: auth 18,
+  Codex 20 and IPC 4. The new IPC tests use the real `BrowserAuth` and
+  `CodexBroker` through the generated ACL. They cover sign-in with a pasted
+  code, adoption and offline sign-out; callback links from `RunEvent::Opened`;
+  and a Codex run that stays with its window, rejects another run's approval
+  and stops its process group on quit. The suite passed twice in a row.
+  Logs: `.forge/rust-rewrite/milestone-4d-tests-1.log` and `-2.log` (exit 0).
+- The Codex tests run a fake `codex` shell script under `target/`. It starts a
+  `sleep` helper the way the CLI starts its own helpers. No real account,
+  ChatGPT or Codex CLI is used.
+- `desktop-auth-contract.test.ts` runs Electron's `setupDesktopAuth` with the real
+  `@better-auth/electron` client (5 tests). `vitest.config.ts` now inlines that
+  package so `vi.mock("electron")` reaches it. The 19 Electron, host and
+  session-display test files pass, 88 tests. Log:
+  `.forge/rust-rewrite/milestone-4d-vitest.log` (exit 0).
+- Mutation checks, both reverted. Changing one jar value in the shared fixture
+  fails both the JavaScript and the Rust contract test. Signalling only the
+  child instead of its process group fails both cleanup tests: the helper
+  outlives quit.
+- The 36 source-fixture `--check` steps of the gate pass, after regenerating
+  `rust/reference-inventory.json` for the new Electron test file. Log:
+  `milestone-4d-source-checks.log` (empty: no failures).
+- `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked
+  -- -D warnings` pass. Logs: `milestone-4d-fmt.log`, `milestone-4d-clippy.log`
+  (exit 0). `bun run typecheck --force` passes 3 of 3 tasks
+  (`milestone-4d-typecheck.log`, exit 0).
+- Tauri release build, `FORGE_DESKTOP_APP_ORIGIN=https://app.forge.example bun
+  run desktop:tauri:build`, built `target/release/Forge` (exit 0, 155 s). The
+  binary contains the fixture origin and `Forge-Desktop/`, and no development
+  origin. Log: `.forge/rust-rewrite/milestone-4d-tauri-build.log`. Nothing was
+  bundled, launched, signed, notarized or published.
+- Not run: the full gate, packaged acceptance (4e), a live browser sign-in
+  against a deployed origin, the live ChatGPT plan OAuth flow, and a real Codex
+  CLI.
+
+### Milestone 4b implementation
+
+This milestone delivers the existing React app as a standalone SPA against the
+Rust server. Components, styles, the route tree, loaders and providers are
+unchanged. The integration branch with PRs #72 to #76 (`32f8d77`) is merged in.
+Every client call from #72 (the shared inbox, the three recurring-issue calls
+and shared cycles) goes through `serverCall`.
+
+Separating the SPA from TanStack Start:
+
+- Every `createServerFn`, `createServerOnlyFn` and server-only helper from the
+  39 client modules moved into a `*.start.ts` companion beside its module. The
+  companion registers the Start implementation with `provideStart`. The module
+  keeps the exported call, built with `serverCall<typeof Start.XOnStart>(rust)`.
+  It imports the companion as a type only.
+- Only the Start router (`src/router.tsx`) imports the companions, through
+  `src/lib/server-transport/start-functions.ts`. The Start app and its
+  reference tests behave as before. A call with no registered Start
+  implementation rejects instead of throwing synchronously.
+- `importCanonicalProjectState` exists only in its Start companion. It has no UI
+  caller, and project import goes through the Rust imports endpoints. The
+  decision is recorded in `docs/rust-rewrite-client-mapping.md`.
+- Router options and the session hooks moved to `src/app-router.ts`, shared by
+  both routers. The root route's providers moved into an exported `AppFrame`,
+  which the SPA uses as the root shell in place of the Start HTML document.
+
+The SPA build:
+
+- `apps/forge/spa/` holds `index.html`, `main.tsx` and its own generated route
+  tree. `vite.spa.config.ts` builds it to `dist/spa` with the transport fixed to
+  Rust and the `src/routes/api` files ignored. `bun run dev:spa` proxies `/api`
+  (including WebSockets) to `FORGE_RUST_BIND`.
+- `spa/server-boundary.ts` fails the build if Start, Nitro, workflow, database,
+  provider SDK, Better Auth server code, a `.start`/`.server` module or the
+  Start router enters the graph. The gate now runs `build:spa`.
+
+Rust:
+
+- `POST /api/auth/change-email` follows Better Auth 1.6.26 as Forge configures
+  it. The link goes to the new address, and the account moves only when that
+  link is opened. `verify-email` completes the confirmation and verification
+  steps, signing in a signed-out browser. It has Better Auth's throttle of 3
+  requests per 10 seconds.
+- `FORGE_SPA_ORIGINS` adds trusted origins for writes and auth callbacks.
+- `FORGE_SPA_DIR` serves a built SPA from the Rust origin. Page paths fall back
+  to `index.html`, `/assets/` files are immutable, and `/api` paths, missing
+  assets and path escapes are 404.
+- `scripts/test-rust-postgres.py` passes extra arguments through to
+  `cargo test`, for narrowed local reruns. The gate passes none.
+
+`scripts/spa-local-stack.mjs up|down` runs a disposable loopback PostgreSQL,
+the Rust server with the fixture agent runtime and local files, and the Vite
+SPA. `up --built` serves `dist/spa` from Rust instead. It seeds two verified
+accounts, because the stack has no mail provider. A placeholder managed OpenAI
+model (as in the Rust agent tests) lets Auto route to the fixture runtime; no
+runtime in the stack calls a provider.
+
+Tests:
+
+- Rust: change-email HTTP acceptance (refusals, throttle, existing address,
+  confirmation, verification, signed-out sign-in), SPA origin acceptance, the
+  change-email token against the installed Better Auth (`crypto.changeEmailJwt`
+  fixture), and SPA serving unit tests.
+- React: transport registry tests, server-boundary tests, and a regression test
+  for each client bug below.
+
+Browser acceptance (`carbon browser`, against `scripts/spa-local-stack.mjs`):
+
+- **Vite dev server** proxying to the Rust debug build, recorded in
+  `.forge/rust-rewrite/milestone-4b-browser.mp4`:
+  - Sign in as a seeded account, then create a workspace with an uploaded logo.
+  - Send a Forge agent message with an attached `notes.txt`. Rust stored the
+    file under its local storage, and the fixture runtime streamed its reply.
+  - Open `/settings/profile` directly and reload it.
+  - Create a second workspace and switch back.
+  - In a second tab, switch workspace, then sign out. The first tab followed
+    each change without a focus event and landed on
+    `/login?redirect=%2Finbox`. Signing in as the other account there moved
+    both tabs to onboarding.
+- **Built SPA served by Rust** (`up --built`):
+  - A signed-out deep link redirects to `/login?redirect=…`. Sign-in returns
+    to it, and a reload keeps the page.
+  - `/join/<dotted token>` gets `index.html` with `no-cache`, hashed
+    `/assets/*` files are immutable, and a missing asset or unknown `/api` path
+    is 404.
+  - A sign-out in one tab sent a hidden second tab to sign-in, and signing in
+    again moved it back into the app.
+- Change-email was not exercised in the browser, because the local stack has no
+  mail provider. The Rust HTTP test covers the whole link flow.
+
+Acceptance found two client bugs, shared with the Start app, and both are fixed:
+
+- `changesPreferenceIdentity` only matched string URLs, but Better Fetch passes
+  its hooks a `URL` object in the browser. Sign-in, sign-out and workspace
+  switches therefore never settled the protected session. A tab re-verified only
+  on its 30-second poll or a window focus, so the page stayed on "Verifying
+  your session…" for up to 30 seconds after sign-in.
+- After a sign-out in another tab, the identity provider compared `null`
+  (unknown) with `null` (signed out) and skipped the route reset, so that tab
+  never reached sign-in. Unknown is now `undefined`.
+
+Unoptimized scrypt took about 20 seconds per sign-in in dev builds, so
+`Cargo.toml` now optimizes `scrypt`, `salsa20`, `pbkdf2` and `sha2` in the dev
+profile, as it already did for `num-bigint-dig`.
+
+Gate evidence:
+
+- `bun run rewrite:verify` exited 0. Log: `.forge/rust-rewrite/milestone-4b.log`.
+  - all 37 source reference checks;
+  - rustfmt and Clippy;
+  - the Rust workspace on disposable PostgreSQL: 955 passed, 0 failed;
+  - reference suites: app 3,090 passed and 607 skipped (the existing
+    environment-gated suites), workflow 4 passed, agent runtime 37 passed, loop
+    scheduler 28 passed;
+  - typecheck in all three packages;
+  - `build:spa`, with no server-only module in the graph.
+- The first run (`.forge/rust-rewrite/milestone-4b-run1.log`) exited 1. Every
+  other step passed, but the Rust test step crashed before running any tests:
+  the merge had kept this branch's `run_sql` call, and the integration branch had
+  replaced that helper with a file-fed `subprocess.run`. Using the integration
+  branch's call fixed it.
+- Nothing was skipped. Change-email was not exercised in the browser (see
+  above).
+
+### Milestone 4e1 implementation
+
+This milestone ports the server half of 4e. The branch merges #72's branch
+first, so it carries #72's production migration-receipt preflight. Packaging,
+signing, the `forge-desktop` updater plugin and packaged acceptance belong to
+4e2, after 4d.
+
+Ported routes (`forge-server::desktop_releases`, store in
+`forge_store::desktop_releases`, contract in `forge_core::desktop_releases`):
+
+- `POST /api/internal/desktop/releases` registers immutable artifacts on a
+  draft release.
+- `POST /api/internal/desktop/releases/{version}/promote` promotes a complete
+  draft, paused or superseded release and supersedes the current one.
+- `POST /api/internal/desktop/releases/{version}/pause` pauses the promoted
+  release. No earlier release is restored; the operator script promotes
+  `FORGE_DESKTOP_FALLBACK_VERSION` explicitly, as before.
+- `GET /api/desktop/updates/darwin/{arch}` is the Squirrel.Mac feed for
+  Electron clients. Its responses are unchanged: 404
+  `{"error":"Unsupported architecture."}`, 204 with no release, or 200
+  `{url,name,notes,pub_date}` with `cache-control: no-store`.
+- `GET /api/desktop/updates/tauri/darwin/{arch}/{current_version}` is the new
+  Tauri feed (see below).
+
+The operator routes keep the source's bearer check on
+`FORGE_DESKTOP_RELEASE_API_SECRET` (trimmed, compared by digest), the 401
+`{"error":"Unauthorized."}` body and the 400 `{"error": message}` envelope
+with the source's messages. The promoted-release read
+(`GET /api/desktop/releases/promoted`) stays with #73 (4a) in
+`bootstrap::promoted_release`. The feeds use
+`forge_store::desktop_releases::promoted`, which returns the same public
+shape without updater signatures. This branch does not register the path a
+second time, so axum has no duplicate route.
+
+Production promotion preflight: when `VERCEL_ENV=production`, promote first
+checks that the database's migration receipts match the source manifest, using
+#72's `schema_readiness`. If they do not, it returns 400 with #72's `BLOCKED`
+message and changes nothing. Pause never waits on the preflight because it is
+the emergency stop. The build-time `forge-production-schema` binary from #72
+is unchanged.
+
+Deliberate deviations:
+
+- Validation failures return fixed messages (`The desktop release request is
+  invalid.`, `Use a semantic version without a v prefix.`) instead of Zod's
+  JSON issue dump. Status codes are unchanged. The release script only reads
+  the status.
+- Registration runs in one transaction. The source could leave a draft row or
+  some artifacts behind when a later step failed. Registration, promotion and
+  pause also take one advisory lock, so concurrent promotions serialize instead
+  of failing on the one-promoted index.
+- Database errors return 400 `Desktop release request failed.` on operator
+  routes and a bare 500 on feeds, without driver messages.
+- A registration may carry up to six artifacts instead of four, to add the two
+  Tauri bundles.
+
+#### Tauri updater artifact and release metadata
+
+Decision: each release adds one Tauri updater bundle per architecture, next to
+the Electron dmg and zip. The bundle is `Forge-{version}-{arch}.app.tar.gz`
+under the existing `desktop/v{version}/darwin/{arch}/` prefix, registered with
+`kind: "tar.gz"` and `signature`. The signature is the contents of Tauri's
+minisign `.sig` file. The server checks its shape and never verifies it; the
+app's embedded updater public key does.
+
+Schema: `0080_desktop_updater_artifacts.sql` is an expand-only migration. It
+widens `desktop_release_artifacts_kind_check` to `tar.gz` and adds a nullable
+`updater_signature`. A check constraint allows the signature on `tar.gz` rows
+only and requires it there. Drizzle's `schema.ts`, snapshot, journal and
+`migrations.generated.json` are updated, and `drizzle-kit generate` reports no
+drift. Keeping bundles in the same table means the 3b7 desktop retention
+cleanup and the unique `object_key` cover them without changes. The
+TypeScript reference reads and writes are unaffected. Because the manifest now
+includes 0080, the production preflight blocks promotion until 0080 is
+applied.
+
+Rewrite-branch migrations must be renumbered after main's on each main merge.
+They are currently `0079_agent_auto_connection_preference.sql` and
+`0080_desktop_updater_artifacts.sql`; each renumbering also updates its
+snapshot, journal entry, `migrations.generated.json` and the reference
+inventory.
+
+Promotion rules: the source's four artifacts stay required. A release that
+carries any `tar.gz` must carry both, or promotion fails with
+`Desktop release is missing {arch}:tar.gz.`. Electron-era releases without
+bundles stay promotable; Tauri clients get 204 for them.
+
+Tauri feed: Tauri's `{{arch}}` values `aarch64` and `x86_64` map to `arm64` and
+`x64`; anything else returns 404 `Unsupported architecture.`. A
+`current_version` that is not `x.y.z` returns 400. The feed returns 204 with no
+promoted release, no bundle for the architecture, or when the client already
+runs the promoted version. Otherwise it returns 200
+`{version,notes,pub_date,url,signature}` with `cache-control: no-store`,
+Tauri's dynamic-server format. Any promoted version other than the client's is
+offered, so pause plus a fallback promotion rolls Tauri clients back just as
+Squirrel rolls back Electron clients. 4e2 must configure the updater with
+endpoint
+`{app origin}/api/desktop/updates/tauri/darwin/{{arch}}/{{current_version}}`,
+the minisign public key, and a version comparator that accepts any version
+other than the current one. The default comparator refuses downgrades.
+
+Electron compatibility and migration path:
+
+1. Ship 0080 and the Rust routes. The Electron feed and the existing
+   operator script keep working unchanged.
+2. The bridge release is the first Tauri build. Its Squirrel `zip` contains
+   the Tauri `Forge.app` with the same bundle identifier and Developer ID team
+   as the Electron app, so Squirrel.Mac's code-signing requirement accepts it.
+   It also registers both `tar.gz` bundles. Electron clients update through
+   the zip and come back as Tauri clients on the Tauri feed.
+3. Later releases keep publishing the zip for as long as Electron clients
+   remain in the field, so stragglers still reach the latest Tauri build.
+   Dropping the zip would need the source's four-artifact rule relaxed; that
+   is a separate decision.
+4. 4e2 extends `prepare-candidate.ts`, `upload-candidate.ts` and
+   `change-release-state.ts`. The public `manifest.json` and per-architecture
+   `SHA256SUMS` list the `tar.gz` artifacts too, with `signature` in the
+   manifest. The promote check also verifies the Tauri feed's `version` and
+   `url`.
+
+Signing keys, notarization, publication and real promotion are not part of
+this work.
+
+Tests: `forge-core` has 7 contract unit tests: strict fields and bounds,
+malformed metadata (mirrors the reference test), signature shape, promotion
+completeness, public URL rules and architecture mapping. `forge-store` has 1
+ISO timestamp test. `forge-server/tests/desktop_releases.rs` has 3 HTTP tests
+without a database. They cover the bearer boundary (mirrors the reference
+test), validation and feed architecture checks. It also has 1 Postgres test in
+an isolated `forge_rust_desktop_releases` database, added to
+`scripts/test-rust-postgres.py`. That test covers registration idempotency and
+immutability, atomic failure, promotion completeness, both feeds and their
+headers, the Electron-to-Tauri bridge release, pause, rollback, the signature
+constraint, concurrent promotion and the production preflight with and
+without the full receipt set. The reference `desktop-release-contract.test.ts`,
+`schema-migrations.test.ts` and `production-schema.test.ts` pass against the
+new migration (3 files, 11 tests).
+
+Checks on this branch after merging the integration branch (`32f8d77`, gate
+passed on `691966f`). All ran on a quiet machine and exited 0:
+
+- `cargo fmt --all -- --check`
+  (`.forge/rust-rewrite/milestone-4e1-fmt.log`)
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`
+  (`.forge/rust-rewrite/milestone-4e1-clippy.log`)
+- The 12 new Rust tests, run on a disposable loopback PostgreSQL built the same
+  way as `scripts/test-rust-postgres.py`: forge-core 7 passed, forge-store 1
+  passed, forge-server 4 passed, 0 failed
+  (`.forge/rust-rewrite/milestone-4e1-tests.log`)
+- `bun run typecheck --force`: 3 of 3 packages passed
+  (`.forge/rust-rewrite/milestone-4e1-typecheck.log`)
+- The reference inventory check and the 3 reference test files above: 11
+  passed (`.forge/rust-rewrite/milestone-4e1-vitest.log`)
+
+The full `bun run rewrite:verify` was not run here. At the orchestrator's
+request, it belongs to the next integration run.
+
+### Milestone 4e
+
+The Tauri host is now a bundled macOS app with a working updater, and the
+release scripts handle its artifacts. Packaged checks ran against a local HTTPS
+origin in front of the Rust server. They did not touch production, real
+provider accounts, or real signing keys.
+
+Packaging (`tauri.conf.json`, `Entitlements.plist`):
+
+- `Forge.app` and a DMG. The bundle uses `com.forge.desktop`, the version from
+  `apps/forge/package.json`, the Productivity category, the existing icons,
+  the URL schemes `forge` and `com.forge.desktop`, and Electron's ATS keys. It
+  needs macOS 12 or later and uses the hardened runtime. The entitlements file
+  is empty because WKWebView needs no JIT exception.
+- `bun run desktop:tauri:bundle` (`scripts/desktop-tauri-bundle.mjs`) builds it.
+  Like `desktop:make`, it requires `FORGE_DESKTOP_APP_ORIGIN`. It stamps the
+  build year into the copyright, as `forge.config.ts` does. With
+  `FORGE_DESKTOP_UPDATE_BASE_URL`, it also requires
+  `FORGE_DESKTOP_UPDATER_PUBKEY` and `TAURI_SIGNING_PRIVATE_KEY`, and it writes
+  a signed `Forge.app.tar.gz`. Without those settings, the build has no update
+  checks and no updater bundle, like an Electron build without an update
+  service. With no `APPLE_*` variables set, the app is signed ad hoc.
+- `build.rs` refuses a release build that has only one of the two updater
+  settings, has a non-https base URL, or has a malformed minisign key.
+
+Updater (`src/updater.rs`):
+
+- The updater uses `tauri-plugin-updater` against the 4e1 feed
+  `{base}/tauri/darwin/{{arch}}/{{current_version}}`, with the compiled-in
+  public key and the desktop user agent. `allowDowngrades` accepts any version
+  other than the current one, so pause plus a fallback rolls clients back.
+  `requireSignedVersion` rejects a signature whose trusted comment names
+  another version.
+- The first check runs 30 s after launch, then every 6 h, and "Check for
+  Updates…" runs one immediately. Overlapping checks are coalesced. A version
+  that is already installed is not downloaded again.
+- After an install, every window gets `update-ready`. Then a native dialog,
+  "Forge {version} is ready to install.", offers Restart or Later. Restart goes
+  through `request_restart`, so the exit handlers stop Codex first. `updates`
+  is advertised only when the build has updater settings.
+
+4c deferrals:
+
+- CSP: when the user agent carries ` Forge-Desktop/`, the Rust server adds
+  Electron's packaged CSP to HTML responses that have none
+  (`forge-server/src/desktop_document_policy.rs`). It also sets
+  `vary: user-agent`. A test parses the policy string from
+  `electron/main/security.ts`, so the two cannot drift apart.
+- Cross-origin iframe previews: Electron's CSP has no `frame-src`, so
+  `default-src 'self'` blocks them before wry's navigation hook runs. Both hosts
+  behave the same: no request and no browser window. Same-origin previews load
+  inline.
+- Deep links, notification click and vibrancy: unchanged from 4c. Results are
+  below.
+- `did-fail-load` retry dialog (`src/load_failure.rs`): wry's WebKit
+  navigation delegate does not implement
+  `webView:didFailProvisionalNavigation:withError:` or
+  `webView:didFailNavigation:withError:`.
+  - At the first window, the host adds both methods to wry's delegate class.
+    It then sets each webview's delegate again, because WebKit records a
+    delegate's optional methods when the delegate is set.
+  - A watched window starts on `about:blank` and loads its route only after the
+    observer is attached, so a failed first page is also reported.
+  - WebKit sends these callbacks for the main frame only. Electron ignores
+    `ERR_ABORTED`; WebKit's equivalents are ignored here:
+    `NSURLErrorCancelled`, and the policy and plug-in interruptions (102, 204)
+    caused by Forge's own navigation decisions.
+  - Other failures show Electron's warning: "Forge couldn’t reach the
+    application server.", with the error description underneath, and the
+    buttons Retry and Close Window. Retry loads the failing URL again when it
+    is on the application origin, and otherwise reloads.
+  - Differences from Electron: a window gets at most one prompt at a time
+    instead of stacked boxes. Electron's dialog `title` is not shown on macOS,
+    so it is dropped.
+  - Unit tests cover the ignored codes, the retry target, both answers,
+    windows that closed before or during the prompt, and one prompt per
+    window.
+  - Not yet compiled or run: builds are on hold for the integration run. The
+    packaged check still to do is stopping the app origin and checking the
+    prompt, Retry and Close Window.
+
+Release scripts: `prepare-candidate.ts --host tauri [--bundle-dir]` takes the
+Tauri bundle. It zips `Forge.app` with `ditto` for Squirrel and adds
+`Forge-{v}-{arch}.app.tar.gz` with its `.sig` as `signature`.
+`upload-candidate.ts` and `change-release-state.ts` accept the four Electron
+artifacts plus either zero or two `tar.gz` artifacts, and the manifest
+requires a signature on each `tar.gz`. Promotion now also checks the Tauri feed
+for each architecture against the manifest's version, url and signature.
+`--host electron` is still the default.
+
+Packaged acceptance harness (`rust/crates/forge-desktop/acceptance/`, see its
+README):
+
+- a disposable PostgreSQL with the reference migrations and one seeded
+  password account;
+- the debug `forge-server`;
+- a Bun TLS front at `https://localhost:47443` that proxies `/api/*` to Rust
+  and serves fixture pages that stand in for the React UI;
+- a fake R2 bucket and download origin at `https://localhost:47444`.
+
+The TLS certificate comes from a throwaway local CA, trusted in the login
+keychain only for the run. The updater key is a throwaway with a password.
+Both live in `~/.forge-4e-acceptance-secrets`, outside the repository.
+`release.sh` runs the real upload, promote and pause scripts. A Bun preload
+replaces only their environment validation, which rejects loopback origins by
+design.
+
+Packaged results, on this Mac (Darwin 25.6, arm64) with ad hoc signed 0.1.0
+and 0.1.1 bundles installed in `.forge/rust-rewrite/4e-acceptance/install`.
+Evidence is in `.forge/rust-rewrite/`. Every request the app made is in
+`4e-acceptance/env/requests.jsonl`.
+
+| Check | How | Result | Evidence |
+| --- | --- | --- | --- |
+| Bundle metadata | `Info.plist`, `codesign -dv`, `.sig` trusted comment | Pass: identifier, version, schemes, ATS, category, hardened runtime, `version:` in the signature | `milestone-4e-bundle-0.1.0.log`, `milestone-4e-bundle-0.1.1.log` |
+| Release flow with Tauri artifacts | `prepare-candidate --host tauri`, `release.sh upload/promote/pause` | Pass: 18 objects, manifest, checksums, Squirrel and Tauri feeds verified on promote | `milestone-4e-release-scripts.log`, `milestone-4e-update-scenarios.log` |
+| Desktop CSP and user agent in WKWebView | `GET /` from the app | Pass: `Forge-Desktop/` user agent, Electron CSP on the document | `requests.jsonl` |
+| Update not offered | 0.1.0 promoted, client 0.1.0 | Pass: 204 | `milestone-4e-update-scenarios.log` |
+| Update paused | 0.1.1 promoted then paused without fallback, client 0.1.0 | Pass: 204 | same |
+| Update offered and applied | 0.1.1 promoted again, client 0.1.0 | Pass: 200, `tar.gz` downloaded, signature accepted, bundle replaced with a valid 0.1.1 signature. After relaunch the app reports 0.1.1 and gets 204 | same |
+| Rollback | 0.1.1 paused with fallback 0.1.0, client 0.1.1 | Pass: 0.1.0 offered and installed. After relaunch the app reports 0.1.0 and gets 204 | same |
+| Deep links | `open -a <install>/Forge.app <link>` warm and cold | Pass: `forge://inbox/deeplink-warm?x=1#h` and cold `forge://inbox/deeplink-cold?y=2#frag` load the route. `forge://evil/../x`, encoded traversal, non-callback `com.forge.desktop://` links and an unsolicited auth callback are ignored | `milestone-4e-deep-links.log` |
+| Cross-origin preview iframe | fixture iframe to `https://localhost:47444/preview.html` | Pass: no request, no browser window. Same-origin preview loaded | `requests.jsonl` |
+
+Not done here. The session could not get Screen Recording or Accessibility
+permission, so nothing could be clicked or captured. These checks are skips,
+not passes:
+
+- browser sign-in through the callback link, and through a pasted connection
+  code;
+- restart recovery of the signed-in session;
+- notification click;
+- the vibrancy screenshot;
+- iframe visuals;
+- local Codex cleanup on Cmd+Q;
+- the Restart and Later buttons in the update dialog (the install itself was
+  verified, and relaunches were done by quitting through an Apple Event);
+- screenshots and screen recordings.
+
+React UI rendering in WKWebView has not been checked yet. The checks above
+used the fixture page in place of the React UI. 4b (#80) is now merged into
+this branch. With `FORGE_ACCEPTANCE_UI=react`, the harness has the Rust server
+serve `apps/forge/dist/spa` through `FORGE_SPA_DIR` and forwards every path to
+it, WebSocket upgrades included. The desktop CSP layer wraps the SPA fallback,
+so the React document gets the same policy. The bundles under test were built
+before the build-year copyright was added, so they carry the static
+`Copyright © Forge`.
+
+Workarounds in the harness only:
+
+- Bun 1.3.5's AWS SDK path rejects the local leaf certificate
+  (`ERR_TLS_CERT_ALTNAME_INVALID`), while curl, Bun `fetch` and `node:https`
+  accept it. TLS verification is off for the loopback upload process only.
+- `stage-release.ts` adds x64 placeholders, because this Mac builds arm64 only
+  and a release needs both architectures.
+- Building the DMG left a copy of `Forge.app` in `/Applications`. It came from
+  `bundle_dmg.sh`'s Applications link. That copy was removed and
+  unregistered.
+
+Left for a real release. Each item needs separate authorization:
+
+1. A Developer ID Application identity (`APPLE_SIGNING_IDENTITY`) with the same
+   team as the Electron app. The bridge release depends on it, because
+   Squirrel.Mac accepts the Tauri app only under the same designated
+   requirement.
+2. Notarization. Tauri reads `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`,
+   or an App Store Connect API key. CI exports `APPLE_APP_SPECIFIC_PASSWORD`
+   for Electron.
+3. A production updater keypair. The private key and its password become CI
+   secrets, and the public key goes into `FORGE_DESKTOP_UPDATER_PUBKEY`.
+   `FORGE_DESKTOP_UPDATE_BASE_URL` is the production
+   `/api/desktop/updates`.
+4. CI changes: an x64 build, `desktop:tauri:bundle` instead of
+   `desktop:make`, and `prepare-candidate --host tauri`.
+5. Publishing to the real bucket and promotion through the existing operator
+   flow and pause policy.
+
+Checks on this branch after merging 4d (#79) and 4e1 (#78). All exited 0:
+
+- `cargo fmt --all --check` and
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`
+  (`.forge/rust-rewrite/milestone-4e-clippy.log`)
+- `cargo test -p forge-desktop --locked`: 96 passed
+  (`.forge/rust-rewrite/milestone-4e-desktop-tests.log`)
+- `scripts/test-rust-postgres.py` (the whole workspace, including forge-server
+  and the 4 new `desktop_document_policy` tests): 1,016 passed, 0 failed, 0
+  ignored (`.forge/rust-rewrite/milestone-4e-rust-postgres-tests.log`)
+- `bun run typecheck --force`: 3 of 3 packages
+  (`.forge/rust-rewrite/milestone-4e-typecheck.log`)
+- `node scripts/rust-rewrite-inventory.mjs --check`
+  (`.forge/rust-rewrite/milestone-4e-inventory.log`)
+- `FORGE_DESKTOP_APP_ORIGIN=https://app.forge.example bun run desktop:tauri:build`
+  (`.forge/rust-rewrite/milestone-4e-tauri-build.log`)
+- `bun run desktop:tauri:bundle -- --target aarch64-apple-darwin` with the
+  acceptance settings, for 0.1.0 and 0.1.1 (the bundle logs above)
+
+The full `bun run rewrite:verify` was not run here. It belongs to the next
+integration run.
+
+### Integration gate 2
+
+A second integration branch, started from `a0073bd` (#77 merged), merged in
+order, each with a merge commit:
+
+- #78 (4e1) at `bb89529`;
+- #79 (4d) at `bd92197`;
+- #80 (4b) at `42aaedf`;
+- #81 (4e) at `85b1ca3`, then its later head `1f40c17`. #81 already contained
+  #78 and #79, and its later head also merges #80 and adds the load-failure
+  retry dialog.
+
+Conflicts:
+
+- `docs/rust-rewrite.md`: every table row and milestone section was kept, each
+  row with the newest status from its own PR. #81 moves the 4e1 section after
+  4d; the two copies were identical, and only one remains. #80 arrived twice,
+  directly and through #81, which left two identical 4b sections. One was
+  removed in a separate commit.
+- `rust/crates/forge-server/src/state.rs`: #78 adds `desktop_releases` and #80
+  adds `spa` to `AppState`. Both fields are kept, and both start as `None`.
+- `scripts/test-rust-postgres.py`: #78 adds
+  `FORGE_RUST_DESKTOP_RELEASES_TEST_DATABASE_URL`, and #80 passes extra
+  arguments through to `cargo test`. Both are kept; the gate passes no extra
+  arguments.
+- `rust/reference-inventory.json` merged without a conflict, and its check
+  passes.
+
+No merge changed code behavior. #81's `desktop_document_policy` layer now also
+wraps #80's SPA fallback, as 4e intends: React documents served by Rust get the
+desktop CSP for the `Forge-Desktop/` user agent when they have none. #80's
+fallback never serves `/api/*`, so #78's desktop release routes are unaffected.
+
+A first full gate on `8fb55dc` (#78 to #80, before #81) started at a load of 7.
+Another session's build then raised the load to about 44, and the gate exited
+1. Rust passed 1,009 of 1,009. One JS test failed:
+`recurring-issue-settings.test.tsx` gave up waiting about 1 second for its
+menu item. No merged PR changes that file. It passed 5 of 5 times when run
+alone right afterwards, at a load of 40. Log:
+`.forge/rust-rewrite/integration2-gate-load.log` (exit 1). A rerun was stopped
+during its Rust step to add #81; its Postgres fixture shut down cleanly
+(`.forge/rust-rewrite/integration2-gate-aborted-for-81.log`).
+
+Gate: `bun run rewrite:verify` on `dc05fe5` exited 0 in 11 minutes, with
+`LC_ALL=en_US.UTF-8`, Python 3.12 and rustup's cargo 1.99.1. The 1-minute load
+average was 8.5 at the start. All 37 source-fixture checks, rustfmt, Clippy and
+the three TypeScript checks passed. The Rust workspace passed 1,027 tests with
+0 failed and 0 ignored, including `forge-desktop`'s 102 (6 of them
+`load_failure`). The reference step waited briefly for fixed ports held by
+another run, then ran. JS: 3,096 app tests passed and 607 were skipped, plus 4
+more app tests, 28 loop scheduler tests and 37 agent runtime tests. The skipped
+tests are the existing environment-gated suites in 31 files. No test failed or
+timed out, `recurring-issue-settings.test.tsx` included. The desktop contract
+tests passed: `tauri-bridge-contract` 7 of 7 and `desktop-auth-contract` 5 of
+5. Log: `.forge/rust-rewrite/integration2-gate.log` (exit 0).
+
+Tauri release build on the same commit:
+`FORGE_DESKTOP_APP_ORIGIN=https://app.forge.example bun run desktop:tauri:build`
+built `target/release/Forge` in 44 seconds (exit 0, no warnings). The binary
+contains the fixture origin once and no development origin. Log:
+`.forge/rust-rewrite/integration2-tauri-build.log`. The same build on `8fb55dc`
+also exited 0 (`.forge/rust-rewrite/integration2-tauri-build-8fb55dc.log`).
+
+Not covered by this gate: `desktop:tauri:bundle`, packaged acceptance, and the
+checks that 4d and 4e list as not run or skipped. Those include live browser
+sign-in, restart recovery, the ChatGPT plan OAuth flow, a real Codex runtime,
+notification clicks, update-dialog buttons and screenshots. They stay skips. On
+this result, 4b, 4d and 4e1 are marked Passed, and 4e is marked Passed for the
+gate with those packaged checks still listed as skipped.

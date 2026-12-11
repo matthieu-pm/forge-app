@@ -36,6 +36,7 @@
     "test:desktop": "turbo run test:desktop --filter=@forge/app",
     "desktop:tauri:dev": "cd rust/crates/forge-desktop && tauri dev",
     "desktop:tauri:build": "cd rust/crates/forge-desktop && tauri build --no-bundle",
+    "desktop:tauri:bundle": "node scripts/desktop-tauri-bundle.mjs",
     "email:dev": "turbo run email:dev --filter=@forge/app --ui=stream",
     "db:generate": "turbo run db:generate --filter=@forge/app",
     "db:migrate": "turbo run db:migrate --filter=@forge/app",

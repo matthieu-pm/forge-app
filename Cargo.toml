@@ -55,3 +55,16 @@ strip = "debuginfo"
 # RSA key generation for generated recovery-key fixtures is impractically slow unoptimized.
 [profile.dev.package.num-bigint-dig]
 opt-level = 3
+
+# Better Auth's scrypt parameters take about 20 seconds per sign-in unoptimized.
+[profile.dev.package.scrypt]
+opt-level = 3
+
+[profile.dev.package.salsa20]
+opt-level = 3
+
+[profile.dev.package.pbkdf2]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

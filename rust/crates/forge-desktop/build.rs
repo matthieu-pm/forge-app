@@ -6,6 +6,8 @@ mod origin;
 
 fn main() {
     println!("cargo:rerun-if-env-changed={}", origin::APP_ORIGIN_ENV);
+    println!("cargo:rerun-if-env-changed={}", origin::UPDATE_BASE_URL_ENV);
+    println!("cargo:rerun-if-env-changed={}", origin::UPDATER_PUBKEY_ENV);
     // Packaged builds must embed an approved HTTPS origin; refuse to produce one
     // that would fail on first launch.
     if std::env::var_os("CARGO_FEATURE_CUSTOM_PROTOCOL").is_some() {
@@ -15,6 +17,13 @@ fn main() {
                 "{message} Set {} for packaged builds.",
                 origin::APP_ORIGIN_ENV
             );
+        }
+        // An updater that cannot verify its feed would fail on every check.
+        if let Err(message) = origin::validate_updater_settings(
+            std::env::var(origin::UPDATE_BASE_URL_ENV).ok().as_deref(),
+            std::env::var(origin::UPDATER_PUBKEY_ENV).ok().as_deref(),
+        ) {
+            panic!("{message}");
         }
     }
 

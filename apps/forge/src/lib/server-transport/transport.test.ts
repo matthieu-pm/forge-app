@@ -5,6 +5,7 @@ import {
   inBand,
   rustCommand,
   rustRequest,
+  provideStart,
   serverCall,
   serverTransport,
 } from "./transport"
@@ -38,13 +39,26 @@ describe("serverTransport", () => {
   it("routes each call to the selected transport with the same arguments", async () => {
     const start = vi.fn(async (options: { data: number }) => options.data + 1)
     const rust = vi.fn(async (options: { data: number }) => options.data + 2)
-    const call = serverCall(start, rust)
+    const call = serverCall<typeof start>(rust)
+    provideStart(call, start)
 
     await expect(call({ data: 1 })).resolves.toBe(2)
     vi.stubEnv("VITE_FORGE_SERVER_TRANSPORT", "rust")
     await expect(call({ data: 1 })).resolves.toBe(3)
     expect(start).toHaveBeenCalledOnce()
     expect(rust).toHaveBeenCalledWith({ data: 1 })
+  })
+
+  it("rejects a Start call that this build did not register", async () => {
+    const call = serverCall<(options: { data: number }) => Promise<number>>(
+      async (options) => options.data
+    )
+
+    await expect(call({ data: 1 })).rejects.toThrow(
+      "This server call has no TanStack Start implementation in this build."
+    )
+    vi.stubEnv("VITE_FORGE_SERVER_TRANSPORT", "rust")
+    await expect(call({ data: 1 })).resolves.toBe(1)
   })
 })
 

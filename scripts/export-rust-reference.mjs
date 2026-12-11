@@ -121,6 +121,11 @@ crypto.jwt = {
   now: jwtNow, email: "Test@Example.test", secret: "test-fixture-secret-only",
   token: await new SignJWT({ email: "test@example.test" }).setProtectedHeader({ alg: "HS256" }).setIssuedAt(jwtNow).setExpirationTime(jwtNow + 3600).sign(new TextEncoder().encode("test-fixture-secret-only")),
 }
+// Better Auth's /change-email token: current email, requested email, step.
+crypto.changeEmailJwt = {
+  now: jwtNow, email: "Test@Example.test", updateTo: "Next@Example.test", requestType: "change-email-verification", secret: "test-fixture-secret-only",
+  token: await new SignJWT({ email: "test@example.test", updateTo: "next@example.test", requestType: "change-email-verification" }).setProtectedHeader({ alg: "HS256" }).setIssuedAt(jwtNow).setExpirationTime(jwtNow + 3600).sign(new TextEncoder().encode("test-fixture-secret-only")),
+}
 const features = [undefined, "null", "[]", "{}", '{"unknown":{"mode":"enabled","workspaceIds":["w1"]}}',
   JSON.stringify({ sla: { mode: "enabled", workspaceIds: ["w1"] }, billing: { mode: "enabled", workspaceIds: ["w1"] }, signals: { mode: "preview", workspaceIds: ["w1"] } }),
   JSON.stringify({ insights: { mode: "enabled", workspaceIds: ["w1"] } }),
