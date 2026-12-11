@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { loadViewProjectQuery, loadViewProjects } from "./saved-view-functions"
 import { newCustomView } from "./custom-views"
 import { viewDefinition } from "./saved-view-contract"
+// Registers the TanStack Start functions these tests exercise.
+import "./saved-view-functions.start"
 
 const mocks = vi.hoisted(() => ({
   actor: vi.fn(),

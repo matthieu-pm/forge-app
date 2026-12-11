@@ -53,7 +53,9 @@ export function AccountPreferenceProvider({
   React.useEffect(() => {
     let epoch = 0,
       mounted = true
-    let verified: ProtectedIdentity | null = null
+    // `undefined` is unknown, so the next check resets the routes even when the
+    // account is now signed out (`null`).
+    let verified: ProtectedIdentity | null | undefined = null
     let transitioning = false
     async function verify() {
       if (transitioning) return
@@ -94,7 +96,7 @@ export function AccountPreferenceProvider({
     const unsubscribe = onPreferenceSessionInvalidated((phase) => {
       ++epoch
       transitioning = phase === "start"
-      verified = null
+      verified = undefined
       resetProductStorage()
       for (const client of active.current) client.dispose()
       setIdentity(null)

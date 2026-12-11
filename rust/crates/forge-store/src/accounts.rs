@@ -188,6 +188,58 @@ pub async fn verify_email(pool: &crate::Database, email: &str) -> Result<bool, S
     Ok(true)
 }
 
+/// The outcome of applying a verified change-email token.
+pub enum EmailChange {
+    Changed(User),
+    /// The token's current email no longer names an account.
+    UserNotFound,
+    /// Another account took the requested email after the link was sent.
+    EmailTaken,
+}
+
+/// Moves an account from `from` to `to` and marks the new address verified,
+/// as Better Auth's `change-email-verification` step does.
+pub async fn change_email(
+    pool: &crate::Database,
+    from: &str,
+    to: &str,
+) -> Result<EmailChange, StoreError> {
+    let mut tx = pool.begin().await?;
+    let user: Option<(String,)> =
+        sqlx::query_as("SELECT id FROM \"user\" WHERE email=$1 FOR UPDATE")
+            .bind(from)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((id,)) = user else {
+        return Ok(EmailChange::UserNotFound);
+    };
+    let taken: Option<(String,)> = sqlx::query_as("SELECT id FROM \"user\" WHERE email=$1")
+        .bind(to)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if taken.is_some_and(|(other,)| other != id) {
+        return Ok(EmailChange::EmailTaken);
+    }
+    tx.prepare().await?;
+    let updated = sqlx::query_as::<_, User>(
+        "UPDATE \"user\" SET email=$2,email_verified=true,updated_at=clock_timestamp() WHERE id=$1 RETURNING *",
+    )
+    .bind(&id)
+    .bind(to)
+    .fetch_one(&mut *tx)
+    .await;
+    match updated {
+        Ok(user) => {
+            tx.commit().await?;
+            Ok(EmailChange::Changed(user))
+        }
+        Err(sqlx::Error::Database(error)) if error.is_unique_violation() => {
+            Ok(EmailChange::EmailTaken)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 pub async fn sign_out(pool: &crate::Database, token: &str) -> Result<(), StoreError> {
     let mut tx = pool.begin().await?;
     tx.prepare().await?;

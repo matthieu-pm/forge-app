@@ -175,7 +175,9 @@ def main():
             environment["FORGE_RUST_OPERATIONS_TEST_DATABASE_URL"] = operations_connection
             environment["FORGE_RUST_POST_BASELINE_TEST_DATABASE_URL"] = post_baseline_connection
             environment["FORGE_RUST_DESKTOP_RELEASES_TEST_DATABASE_URL"] = desktop_releases_connection
-            return subprocess.run(["cargo", "test", "--workspace", "--locked", "--no-fail-fast"], cwd=ROOT, env=environment).returncode
+            # Extra arguments (for example `-p forge-server --test authentication
+            # change_email`) narrow a local rerun; the gate passes none.
+            return subprocess.run(["cargo", "test", "--workspace", "--locked", "--no-fail-fast", *sys.argv[1:]], cwd=ROOT, env=environment).returncode
         finally:
             if started:
                 subprocess.run(["pg_ctl", "-D", str(data), "-m", "fast", "-w", "stop"], check=True)

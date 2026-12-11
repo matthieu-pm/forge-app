@@ -8,6 +8,11 @@ import {
   saveRecurringIssue,
 } from "@/lib/recurring-issue-state"
 import { loadTeamThreadSummariesAccess } from "@/lib/team-thread-summaries-state"
+// Registers the TanStack Start functions these tests exercise.
+import "@/lib/feature-state.start"
+import "@/lib/account-preference-state.start"
+import "@/lib/recurring-issue-state.start"
+import "@/lib/team-thread-summaries-state.start"
 
 const mocks = vi.hoisted(() => ({
   actor: vi.fn(),

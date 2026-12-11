@@ -187,16 +187,47 @@ pub fn email_verification_token(
     secret: &str,
     now: i64,
 ) -> Result<String, CredentialError> {
-    let claims = EmailVerificationClaims {
-        email: email.to_lowercase(),
-        update_to: None,
-        request_type: None,
-        iat: now,
-        exp: now.checked_add(3600).ok_or(CredentialError::Invalid)?,
-    };
+    sign_email_claims(
+        &EmailVerificationClaims {
+            email: email.to_lowercase(),
+            update_to: None,
+            request_type: None,
+            iat: now,
+            exp: now.checked_add(3600).ok_or(CredentialError::Invalid)?,
+        },
+        secret,
+    )
+}
+
+/// The token Better Auth's `/change-email` issues: it names the current email,
+/// the requested one and the step (`change-email-confirmation` or
+/// `change-email-verification`), and expires with ordinary verification links.
+pub fn change_email_token(
+    email: &str,
+    update_to: &str,
+    request_type: &str,
+    secret: &str,
+    now: i64,
+) -> Result<String, CredentialError> {
+    sign_email_claims(
+        &EmailVerificationClaims {
+            email: email.to_lowercase(),
+            update_to: Some(update_to.to_lowercase()),
+            request_type: Some(request_type.to_owned()),
+            iat: now,
+            exp: now.checked_add(3600).ok_or(CredentialError::Invalid)?,
+        },
+        secret,
+    )
+}
+
+fn sign_email_claims(
+    claims: &EmailVerificationClaims,
+    secret: &str,
+) -> Result<String, CredentialError> {
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"HS256"}"#);
     let payload =
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).map_err(|_| CredentialError::Invalid)?);
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).map_err(|_| CredentialError::Invalid)?);
     let input = format!("{header}.{payload}");
     if secret.is_empty() {
         return Err(CredentialError::Invalid);

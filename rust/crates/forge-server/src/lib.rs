@@ -36,6 +36,7 @@ mod projects;
 mod public_api;
 pub mod retention;
 pub mod sla;
+pub mod spa;
 pub mod state;
 mod teams;
 mod templates;
@@ -393,6 +394,10 @@ pub fn router_with_state(state: state::AppState) -> Router {
         .route("/api/auth/sign-out", axum::routing::post(auth::signout))
         .route("/api/auth/verify-email", get(auth::verify_email))
         .route(
+            "/api/auth/change-email",
+            axum::routing::post(auth::change_email),
+        )
+        .route(
             "/api/auth/send-verification-email",
             axum::routing::post(auth::send_verification),
         )
@@ -542,6 +547,7 @@ pub fn router_with_state(state: state::AppState) -> Router {
         )
         .merge(auth_routes)
         .merge(api_routes)
+        .fallback(spa::serve)
         .with_state(state)
         .layer(axum::middleware::from_fn(
             desktop_document_policy::desktop_document_policy,

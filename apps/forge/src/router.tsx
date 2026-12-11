@@ -1,28 +1,11 @@
 import { createRouter as createTanStackRouter } from "@tanstack/react-router"
-import { registerProtectedRouteReset } from "./lib/protected-session"
-import { onPreferenceSessionInvalidated } from "./lib/preference-session-events"
+import { appRouterOptions, connectRouterToSession } from "./app-router"
 import { routeTree } from "./routeTree.gen"
+import "./lib/server-transport/start-functions"
 
 export function getRouter() {
-  const router = createTanStackRouter({
-    routeTree,
-
-    scrollRestoration: true,
-    defaultPreload: "intent",
-    defaultPreloadStaleTime: 30_000,
-    defaultStaleTime: 30_000,
-  })
-
-  if (typeof window !== "undefined") {
-    onPreferenceSessionInvalidated(() => {
-      for (const match of router.state.matches) match.abortController.abort()
-      router.clearCache()
-    })
-    registerProtectedRouteReset(async () => {
-      router.clearCache()
-      await router.invalidate({ sync: true })
-    })
-  }
+  const router = createTanStackRouter({ routeTree, ...appRouterOptions })
+  connectRouterToSession(router)
   return router
 }
 

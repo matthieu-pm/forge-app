@@ -27,6 +27,21 @@ describe("navigation cache invalidation", () => {
     expect(mocks.invalidate).toHaveBeenCalledTimes(2)
   })
 
+  it("starts and settles a protected transition for URL objects, as Better Fetch passes them", async () => {
+    const { onPreferenceSessionInvalidated } =
+      await import("./preference-session-events")
+    const phases: Array<string> = []
+    const stop = onPreferenceSessionInvalidated((phase) => phases.push(phase))
+    try {
+      const url = new URL("https://forge.test/api/auth/sign-in/email")
+      hooks.onRequest({ method: "POST", url, headers: new Headers() })
+      hooks.onSuccess({ request: { method: "POST", url } })
+      expect(phases).toEqual(["start", "settled"])
+    } finally {
+      stop()
+    }
+  })
+
   it("retains the cache on session reads", () => {
     hooks.onRequest({ method: "GET" })
     hooks.onSuccess({ request: { method: "GET" } })
