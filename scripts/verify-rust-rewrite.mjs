@@ -43,6 +43,8 @@ const checks = [
   ["python3", ["scripts/test-rust-postgres.py"]],
   ["python3", ["scripts/test-reference-postgres.py"]],
   ["bun", ["run", "typecheck", "--force"]],
+  // The standalone SPA build fails if a server-only module enters its graph.
+  ["bun", ["run", "--cwd", "apps/forge", "build:spa"]],
 ]
 
 let failed = false

@@ -20,6 +20,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Ok(secret) = std::env::var("FORGE_INVITE_LINK_SECRET") {
             settings = settings.with_invite_secret(secret)?;
         }
+        if let Ok(origins) = std::env::var("FORGE_SPA_ORIGINS") {
+            settings = settings.with_spa_origins(&origins)?;
+        }
         let pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(20)
             .connect_lazy(&connection)?;
@@ -90,6 +93,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         (state, hosted)
     } else {
         (AppState::default(), None)
+    };
+    let state = match forge_server::spa::Assets::from_environment()? {
+        Some(assets) => state.with_spa(assets),
+        None => state,
     };
     eprintln!(
         "Forge Rust {} listening on {}",

@@ -111,7 +111,7 @@ def main():
             # rollover scan every workspace; keep them off the shared queue.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_post_baseline"], check=True, capture_output=True)
             post_baseline_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_post_baseline"
-            post_baseline_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", post_baseline_connection], input="\n".join(statements), text=True, capture_output=True)
+            post_baseline_setup = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", post_baseline_connection], "\n".join(statements))
             if post_baseline_setup.returncode:
                 print(post_baseline_setup.stderr, file=sys.stderr)
                 return post_baseline_setup.returncode
@@ -153,7 +153,9 @@ def main():
             environment["FORGE_RUST_LOOPS_TEST_DATABASE_URL"] = loops_connection
             environment["FORGE_RUST_CALLS_TEST_DATABASE_URL"] = calls_connection
             environment["FORGE_RUST_POST_BASELINE_TEST_DATABASE_URL"] = post_baseline_connection
-            return subprocess.run(["cargo", "test", "--workspace", "--locked", "--no-fail-fast"], cwd=ROOT, env=environment).returncode
+            # Extra arguments (for example `-p forge-server --test authentication
+            # change_email`) narrow a local rerun; the gate passes none.
+            return subprocess.run(["cargo", "test", "--workspace", "--locked", "--no-fail-fast", *sys.argv[1:]], cwd=ROOT, env=environment).returncode
         finally:
             if started:
                 subprocess.run(["pg_ctl", "-D", str(data), "-m", "fast", "-w", "stop"], check=True)

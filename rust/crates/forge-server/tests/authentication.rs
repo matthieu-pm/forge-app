@@ -1378,6 +1378,204 @@ async fn signup_verify_login_create_workspace_and_logout_through_http() {
 }
 
 #[tokio::test]
+async fn change_email_moves_the_account_only_from_the_new_address_link() {
+    let fixture = Fixture::new().await;
+    let (user, _, cookie) = fixture.account().await;
+    let (taken, _, other_cookie) = fixture.account().await;
+    let change = |email: &str, callback: &str| json!({"newEmail": email, "callbackURL": callback});
+    let (status, _, refused) = fixture
+        .request(
+            "POST",
+            "/api/auth/change-email",
+            None,
+            Some(change("next@example.test", "/")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
+    let (status, _, same) = fixture
+        .request(
+            "POST",
+            "/api/auth/change-email",
+            Some(&cookie),
+            Some(change(&user.email.to_uppercase(), "/")),
+        )
+        .await;
+    assert_eq!(
+        (status, same["code"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("EMAIL_IS_THE_SAME"))
+    );
+    let (status, _, foreign) = fixture
+        .request(
+            "POST",
+            "/api/auth/change-email",
+            Some(&cookie),
+            Some(change("next@example.test", "https://untrusted.example/")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{foreign}");
+    // Better Auth allows three change-email requests per client in 10 seconds.
+    let (status, _, limited) = fixture
+        .request(
+            "POST",
+            "/api/auth/change-email",
+            Some(&cookie),
+            Some(change("next@example.test", "/")),
+        )
+        .await;
+    assert_eq!(
+        (status, limited["code"].as_str()),
+        (StatusCode::TOO_MANY_REQUESTS, Some("RATE_LIMITED"))
+    );
+    // A fresh server instance has a fresh throttle over the same database.
+    let fixture = Fixture::new().await;
+    // An address that already has an account gets the same answer and no mail.
+    let (status, _, existing) = fixture
+        .request(
+            "POST",
+            "/api/auth/change-email",
+            Some(&cookie),
+            Some(change(&taken.email, "/")),
+        )
+        .await;
+    assert_eq!((status, existing), (StatusCode::OK, json!({"status":true})));
+    assert!(fixture.mailbox.0.lock().unwrap().is_empty());
+
+    let next = format!("Next-{}@Example.test", Uuid::new_v4());
+    let (status, _, sent) = fixture
+        .request(
+            "POST",
+            "/api/auth/change-email",
+            Some(&cookie),
+            Some(change(&next, &format!("{ORIGIN}/settings/profile"))),
+        )
+        .await;
+    assert_eq!((status, sent), (StatusCode::OK, json!({"status":true})));
+    let messages = fixture.mailbox.0.lock().unwrap().clone();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].0, next.to_lowercase());
+    let link = url::Url::parse(&messages[0].1).unwrap();
+    let path = format!("{}?{}", link.path(), link.query().unwrap());
+    assert_eq!(
+        accounts::user_by_email(&fixture.database, &user.email)
+            .await
+            .unwrap()
+            .map(|current| current.id),
+        Some(user.id.clone()),
+        "the account keeps its email until the link is opened"
+    );
+
+    // Another signed-in account cannot complete this account's change.
+    let (status, headers, _) = fixture
+        .request("GET", &path, Some(&other_cookie), None)
+        .await;
+    assert_eq!(status, StatusCode::FOUND);
+    assert_eq!(
+        headers[header::LOCATION],
+        format!("{ORIGIN}/settings/profile?error=INVALID_USER")
+    );
+
+    // A signed-out browser completes it and is signed in as the moved account.
+    let (status, headers, _) = fixture.request("GET", &path, None, None).await;
+    assert_eq!(status, StatusCode::FOUND);
+    assert_eq!(
+        headers[header::LOCATION],
+        format!("{ORIGIN}/settings/profile")
+    );
+    let moved = accounts::user_by_email(&fixture.database, &next.to_lowercase())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (moved.id.as_str(), moved.email_verified),
+        (user.id.as_str(), true)
+    );
+    let session_cookie = headers[header::SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let (_, _, session) = fixture
+        .request("GET", "/api/auth/get-session", Some(&session_cookie), None)
+        .await;
+    assert_eq!(session["user"]["email"], next.to_lowercase());
+    let (_, _, original) = fixture
+        .request("GET", "/api/auth/get-session", Some(&cookie), None)
+        .await;
+    assert_eq!(original["user"]["email"], next.to_lowercase());
+
+    // The link is spent: its email no longer names an account.
+    let (status, headers, _) = fixture.request("GET", &path, None, None).await;
+    assert_eq!(status, StatusCode::FOUND);
+    assert_eq!(
+        headers[header::LOCATION],
+        format!("{ORIGIN}/settings/profile?error=USER_NOT_FOUND")
+    );
+}
+
+#[tokio::test]
+async fn configured_spa_origins_may_write_and_receive_auth_callbacks() {
+    let connection =
+        std::env::var("FORGE_RUST_TEST_DATABASE_URL").expect("Run bun run rewrite:verify");
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect(&connection)
+        .await
+        .unwrap();
+    assert!(
+        AuthSettings::new(SECRET.into(), ORIGIN)
+            .unwrap()
+            .with_spa_origins("http://localhost:3200/app")
+            .is_err()
+    );
+    let app = forge_server::router_with_state(AppState::configured(
+        pool,
+        AuthSettings::new(SECRET.into(), ORIGIN)
+            .unwrap()
+            .with_spa_origins(" http://localhost:3200, https://app.example.test/")
+            .unwrap(),
+        None,
+    ));
+    let post = |path: &str, origin: &str, body: Value| {
+        Request::post(path)
+            .header(header::ORIGIN, origin)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap()
+    };
+    for (origin, expected) in [
+        ("http://localhost:3200", StatusCode::OK),
+        ("https://app.example.test", StatusCode::OK),
+        (ORIGIN, StatusCode::OK),
+        ("http://localhost:3300", StatusCode::FORBIDDEN),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(post("/api/auth/sign-out", origin, json!({})))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected, "{origin}");
+    }
+    for (callback, expected) in [
+        ("http://localhost:3200/teams", StatusCode::UNAUTHORIZED),
+        ("https://evil.example.test/", StatusCode::BAD_REQUEST),
+    ] {
+        let body = json!({"email":"nobody@example.test","password":"wrong-password","callbackURL":callback});
+        let response = app
+            .clone()
+            .oneshot(post(
+                "/api/auth/sign-in/email",
+                "http://localhost:3200",
+                body,
+            ))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected, "{callback}");
+    }
+}
+
+#[tokio::test]
 async fn forged_cookies_cross_origin_writes_and_foreign_workspaces_are_denied() {
     let fixture = Fixture::new().await;
     let (_, _, cookie) = fixture.account().await;

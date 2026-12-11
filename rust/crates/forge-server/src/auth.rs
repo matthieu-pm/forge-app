@@ -10,8 +10,8 @@ use axum::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::Utc;
 use forge_identity::{
-    email_verification_token, hash_password, session_token_from_cookies, sign_session_token,
-    verify_email_token, verify_password,
+    change_email_token, email_verification_token, hash_password, session_token_from_cookies,
+    sign_session_token, verify_email_token, verify_password,
 };
 use forge_store::{StoreError, accounts};
 use rand::{RngCore, rngs::OsRng};
@@ -180,7 +180,10 @@ pub(crate) async fn guard(
         .unwrap_or_else(|| "local".into());
     let (window, maximum) = if path.ends_with("/send-verification-email") {
         (60, 3)
-    } else if path.contains("/sign-in/") || path.contains("/sign-up/") {
+    } else if path.contains("/sign-in/")
+        || path.contains("/sign-up/")
+        || path.ends_with("/change-email")
+    {
         (10, 3)
     } else {
         (10, 100)
@@ -555,6 +558,7 @@ pub(crate) struct VerifyQuery {
 
 pub(crate) async fn verify_email(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Query(query): Query<VerifyQuery>,
 ) -> Result<Response, AuthError> {
     let (pool, auth) = configuration(&state)?;
@@ -564,21 +568,21 @@ pub(crate) async fn verify_email(
         .map(|callback| auth.callback(callback))
         .transpose()
         .map_err(|_| invalid_body())?;
-    let claims =
-        verify_email_token(&query.token, &auth.secret, Utc::now().timestamp()).map_err(|_| {
-            AuthError(
-                StatusCode::BAD_REQUEST,
-                "INVALID_TOKEN",
-                "The verification link is invalid or expired.",
-            )
-        })?;
-    // Change-email tokens need their own authenticated two-step lifecycle.
-    if claims.update_to.is_some() || claims.request_type.is_some() {
-        return Err(AuthError(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "CHANGE_EMAIL_UNAVAILABLE",
-            "Email changes are not available yet.",
-        ));
+    let claims = verify_email_token(&query.token, &auth.secret, Utc::now().timestamp())
+        .map_err(|_| invalid_token())?;
+    if let Some(update_to) = claims.update_to.as_deref() {
+        return change_email_step(
+            &state,
+            &headers,
+            &claims.email,
+            update_to,
+            claims.request_type.as_deref(),
+            callback,
+        )
+        .await;
+    }
+    if claims.request_type.is_some() {
+        return Err(invalid_token());
     }
     if !accounts::verify_email(pool, &claims.email).await? {
         return Err(AuthError(
@@ -591,6 +595,215 @@ pub(crate) async fn verify_email(
         return Ok((StatusCode::FOUND, [(header::LOCATION, callback.as_str())]).into_response());
     }
     Ok(Json(json!({"status":true,"user":null})).into_response())
+}
+
+fn invalid_token() -> AuthError {
+    AuthError(
+        StatusCode::BAD_REQUEST,
+        "INVALID_TOKEN",
+        "The verification link is invalid or expired.",
+    )
+}
+
+fn delivery_failed() -> AuthError {
+    AuthError(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "EMAIL_DELIVERY_FAILED",
+        "Email delivery failed.",
+    )
+}
+
+fn change_email_url(
+    auth: &AuthSettings,
+    email: &str,
+    update_to: &str,
+    request_type: &str,
+    callback: &str,
+) -> Result<url::Url, AuthError> {
+    let token = change_email_token(
+        email,
+        update_to,
+        request_type,
+        &auth.secret,
+        Utc::now().timestamp(),
+    )
+    .map_err(|_| unavailable())?;
+    let mut url = auth
+        .base_url
+        .join("/api/auth/verify-email")
+        .map_err(|_| unavailable())?;
+    url.query_pairs_mut()
+        .append_pair("token", &token)
+        .append_pair("callbackURL", callback);
+    Ok(url)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ChangeEmail {
+    new_email: String,
+    #[serde(rename = "callbackURL")]
+    callback_url: Option<String>,
+}
+
+/// Better Auth's `/change-email` as Forge configures it: the verified link goes
+/// to the requested address, and the account moves only when it is opened. An
+/// address that already has an account gets the same answer and no mail.
+pub(crate) async fn change_email(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    payload: Result<Json<ChangeEmail>, JsonRejection>,
+) -> Result<Json<Value>, AuthError> {
+    let (pool, auth) = configuration(&state)?;
+    let token = cookie_token(&headers, auth)?;
+    let (_, user) = accounts::session_and_user(pool, &token, false, true)
+        .await?
+        .ok_or(StoreError::Unauthenticated)?;
+    let input = parsed(payload)?;
+    if !valid_email(&input.new_email) {
+        return Err(invalid_body());
+    }
+    let callback = auth
+        .callback(input.callback_url.as_deref().unwrap_or("/"))
+        .map_err(|_| invalid_body())?;
+    let new_email = input.new_email.to_lowercase();
+    if new_email == user.email {
+        return Err(AuthError(
+            StatusCode::BAD_REQUEST,
+            "EMAIL_IS_THE_SAME",
+            "Email is the same",
+        ));
+    }
+    let mailer = state.mailer.as_ref().ok_or(AuthError(
+        StatusCode::BAD_REQUEST,
+        "VERIFICATION_EMAIL_NOT_ENABLED",
+        "Verification email isn't enabled",
+    ))?;
+    if accounts::user_by_email(pool, &new_email).await?.is_some() {
+        return Ok(Json(json!({"status":true})));
+    }
+    let url = change_email_url(
+        auth,
+        &user.email,
+        &new_email,
+        "change-email-verification",
+        callback.as_str(),
+    )?;
+    let recipient = accounts::User {
+        email: new_email,
+        ..user
+    };
+    mailer
+        .send(&recipient, url.as_str())
+        .await
+        .map_err(|_| delivery_failed())?;
+    Ok(Json(json!({"status":true})))
+}
+
+/// Opens a change-email link. A signed-in browser must belong to the account
+/// the link names; a signed-out one is signed in once the email moves.
+async fn change_email_step(
+    state: &AppState,
+    headers: &HeaderMap,
+    email: &str,
+    update_to: &str,
+    request_type: Option<&str>,
+    callback: Option<url::Url>,
+) -> Result<Response, AuthError> {
+    let (pool, auth) = configuration(state)?;
+    let refuse = |code: &'static str, message: &'static str| match &callback {
+        Some(callback) => {
+            let mut target = callback.clone();
+            target.query_pairs_mut().append_pair("error", code);
+            Ok((StatusCode::FOUND, [(header::LOCATION, target.to_string())]).into_response())
+        }
+        None => Err(AuthError(StatusCode::UNAUTHORIZED, code, message)),
+    };
+    let Some(user) = accounts::user_by_email(pool, email).await? else {
+        return refuse("USER_NOT_FOUND", "User not found");
+    };
+    let session = match cookie_token(headers, auth) {
+        Ok(token) => accounts::session_and_user(pool, &token, false, true).await?,
+        Err(_) => None,
+    };
+    if session
+        .as_ref()
+        .is_some_and(|(_, current)| current.email != email)
+    {
+        return refuse("INVALID_USER", "Invalid user");
+    }
+    let finish = |body: Value, cookie: Option<String>| {
+        let mut response = match &callback {
+            Some(callback) => {
+                (StatusCode::FOUND, [(header::LOCATION, callback.as_str())]).into_response()
+            }
+            None => Json(body).into_response(),
+        };
+        if let Some(cookie) = cookie {
+            response.headers_mut().append(
+                header::SET_COOKIE,
+                cookie.parse().map_err(|_| unavailable())?,
+            );
+        }
+        Ok(response)
+    };
+    match request_type {
+        Some("change-email-confirmation") => {
+            let mailer = state.mailer.as_ref().ok_or_else(delivery_failed)?;
+            let url = change_email_url(
+                auth,
+                email,
+                update_to,
+                "change-email-verification",
+                callback.as_ref().map_or("/", |callback| callback.as_str()),
+            )?;
+            let recipient = accounts::User {
+                email: update_to.to_owned(),
+                ..user
+            };
+            mailer
+                .send(&recipient, url.as_str())
+                .await
+                .map_err(|_| delivery_failed())?;
+            finish(json!({"status":true}), None)
+        }
+        Some("change-email-verification") => {
+            let updated = match accounts::change_email(pool, email, update_to).await? {
+                accounts::EmailChange::Changed(updated) => updated,
+                accounts::EmailChange::UserNotFound => {
+                    return refuse("USER_NOT_FOUND", "User not found");
+                }
+                accounts::EmailChange::EmailTaken => {
+                    return refuse(
+                        "USER_ALREADY_EXISTS",
+                        "An account already uses this email address.",
+                    );
+                }
+            };
+            let cookie = if session.is_none() {
+                let mut bytes = [0u8; 32];
+                OsRng.fill_bytes(&mut bytes);
+                let token = URL_SAFE_NO_PAD.encode(bytes);
+                accounts::create_session(
+                    pool,
+                    &updated.id,
+                    &token,
+                    true,
+                    headers
+                        .get(header::USER_AGENT)
+                        .and_then(|value| value.to_str().ok()),
+                )
+                .await?;
+                let signed = sign_session_token(&token, &auth.secret).map_err(|_| unavailable())?;
+                Some(auth.cookie(&signed, true))
+            } else {
+                None
+            };
+            finish(json!({"status":true,"user":updated}), cookie)
+        }
+        // Forge's Better Auth never issued the legacy one-step change.
+        _ => Err(invalid_token()),
+    }
 }
 
 #[derive(Deserialize)]
