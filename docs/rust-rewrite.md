@@ -4404,10 +4404,16 @@ HTTPS front forwards every path to it, WebSocket upgrades included. A rebuilt
   then loaded the sign-in route's chunks, including
   `desktop-auth-capability`. So the React UI recognized the desktop host and
   routed a signed-out session to sign-in.
-- One 404, `/img/Logo%20Forge.png`, is a 4b bug, not a desktop one:
-  `forge-server/src/spa.rs` looks files up by the raw request path without
-  percent-decoding it. It fails the same way in a browser. It was reported to
-  the orchestrator and not fixed here.
+- One 404, `/img/Logo%20Forge.png`, was a 4b bug, not a desktop one:
+  `forge-server/src/spa.rs` looked files up by the raw request path. It now
+  percent-decodes each segment before the lookup. A segment that decodes to
+  `/`, `\`, NUL, `.`, `..` or invalid UTF-8 refuses the path, and the
+  component and canonical-root checks run on the decoded form. The tests cover
+  the logo, `%2e%2e` in both cases, encoded slashes and backslashes, NUL and
+  invalid UTF-8. Against the live server, the logo now returns 200
+  `image/png`, and `%2e%2e` paths sent directly to Rust return 404 or the
+  index fallback, never a file outside the build
+  (`.forge/rust-rewrite/milestone-4e-spa-decoding.log`).
 
 Not yet checked: how the React UI looks and behaves in the window. That needs
 screenshots and input.
