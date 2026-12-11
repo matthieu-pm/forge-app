@@ -117,7 +117,7 @@ gate pass.
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Pending |
 | 4a | Existing React server-call adapters and missing Rust feature contracts | Pending |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
-| 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Pending |
+| 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Implemented; clean gate pending a quiet machine |
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Pending |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Pending |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
@@ -3225,3 +3225,128 @@ Sandbox code and program inputs use temporary directories reserved by the
 runtime. Cleanup targets the provider session that accepted the files. When a
 replacement session restores a snapshot, it checks and removes abandoned
 runtime directories before making the workspace available.
+
+### Milestone 4c
+
+`rust/crates/forge-desktop` is a Tauri 2 macOS host for the existing React UI.
+It loads the application origin in its windows and implements every
+`ForgeHost` / `window.forgeDesktop` method as a Tauri command, so the React code
+and `apps/forge/src/host/forge-host.ts` are unchanged. The Electron host stays in
+place as the behavioral reference.
+
+- The bridge script `bridge/forge-desktop-bridge.js` is injected into the main
+  frame of each Forge window. It installs a frozen, non-configurable
+  `window.forgeDesktop` only when the page is on the application origin. Calls go
+  through `__TAURI_INTERNALS__.invoke`. A string rejection becomes an `Error`, as
+  with `ipcRenderer`. Host events use one Tauri event, `forge:host:event`.
+- The native bridge is scoped to the application origin. At startup the host adds
+  one capability: remote URL `<origin>/*`, windows `forge-*`, no local pages. It
+  grants the 17 generated `allow-forge-*` command permissions plus event
+  listen/unlisten. Each command also checks the window label and the webview's
+  current origin. It then validates input with the ported zod rules before any
+  native effect. Those rules use UTF-16 lengths, JavaScript `trim`, strict
+  `decodeURIComponent` and the zod 4 UUID pattern.
+- Packaged builds (`custom-protocol`) embed `FORGE_DESKTOP_APP_ORIGIN` at
+  compile time. The build script refuses a missing or non-HTTPS origin.
+  Development builds use `FORGE_DESKTOP_DEV_ORIGIN` or `http://localhost:3000`.
+- Browser sign-in, Codex and updates are later milestones. Their commands exist
+  and validate input, but run through placeholder services. The runtime does
+  not advertise `browser-auth`, `local-agent-runtimes` or `updates`, so the
+  React UI keeps its ordinary in-window sign-in and browser-host behavior.
+  `signOut` still broadcasts `auth-signed-out`.
+- Commands: `bun run desktop:tauri:dev` and `bun run desktop:tauri:build`
+  (`tauri build --no-bundle`). `@tauri-apps/cli` 2 is a root dev dependency.
+
+Parity table:
+
+| Electron capability | Tauri implementation | Test |
+| --- | --- | --- |
+| `contextBridge` exposes `window.forgeDesktop` (preload.ts) | Main-frame initialization script; frozen, non-configurable global; same 18 keys in the same order | `tauri-bridge-contract.test.ts`: shape, channel→command map, arguments, errors, events, origin/subframe |
+| `assertTrustedSender`: main frame, exact origin | Runtime capability (remote `<origin>/*`, `forge-*`, `local: false`); per-command label and webview-origin check | `ipc_tests`: other origins, foreign window, navigated-away window |
+| zod schemas in `bridge-contract.ts` | `contract.rs` | `contract::tests` (13); `ipc_tests::validates_input_before_any_native_effect` |
+| `getRuntime` | `forge_get_runtime`: `macos`, package version, implemented capabilities only | `ipc_tests::reports_the_macos_runtime_and_only_implemented_capabilities` |
+| `copyText` → `clipboard.writeText` | `tauri-plugin-clipboard-manager`, Rust side only (no JS permission) | `ipc_tests` validation and effect |
+| `openExternal` → `shell.openExternal` (https/mailto) | `tauri-plugin-opener` `open_url` after validation | `ipc_tests`, `contract::tests` |
+| `setUnreadCount` → `app.setBadgeCount` | `set_badge_count`, 0 clears (macOS badge is app-wide) | `ipc_tests` |
+| `setThemeSource` → `nativeTheme.themeSource`, background repaint | `AppHandle::set_theme`; non-macOS background repaint on change and `ThemeChanged` | `window_state::tests`, `ipc_tests` |
+| `showNotification`, click navigates | `mac-notification-sys` on a thread; click navigates the focused window; at most 32 click waiters | Validation in `ipc_tests`; click requires packaged acceptance |
+| `openWindow`, multi-window | `WindowManager::create`, labels `forge-N`, creation order for focus fallback | `ipc_tests::opens_new_windows_on_canonical_routes` |
+| Window chrome: hidden title bar, traffic lights (24, 17), sidebar vibrancy, 1280×800, min 720×520, dev-only devtools | `TitleBarStyle::Overlay`, `hidden_title`, `traffic_light_position`, `Effect::Sidebar` + follow window state, transparent (`macos-private-api`) | Constants; visual check pending packaged acceptance |
+| Bounds/maximized persistence, `restoreVisibleBounds` | `WindowStateStore` JSON in the app config directory, atomic write; same visibility rule | `window_state::tests` |
+| `will-navigate`, `setWindowOpenHandler`, `will-attach-webview` | `on_navigation`; `on_new_window` always denies native popups: same origin opens a Forge window, https/mailto open the browser. WKWebView has no `<webview>` tag | `navigation::tests` |
+| Application menu (`menu.ts`) | `menu.rs`: predefined items for Electron roles; Forge items keep their ids and shortcuts; Window/Help registered with NSApp | `menu::tests`; `ipc_tests::sends_menu_commands_to_the_focused_window_only` |
+| `forge://` deep links (`open-url`, argv, `second-instance`) | `RunEvent::Opened` and startup argv; queued before setup; `Info.plist` registers `forge` and `com.forge.desktop` | `navigation::tests`; `ipc_tests::navigates_deep_links_in_the_focused_window_or_queues_them` |
+| `activate`, `window-all-closed` | `RunEvent::Reopen` → focus or create; `ExitRequested` without code is prevented on macOS | Packaged acceptance |
+| `data-forge-host="macos"` on `dom-ready` | Bridge script sets it on `DOMContentLoaded` | `tauri-bridge-contract.test.ts` |
+| `forge:host:event`: `broadcast`, `broadcastExcept`, `sendToFocused`, run sender | Tauri event emitted per window label | `ipc_tests`: sign-out broadcast, local-agent event routing; JS event test |
+| Notification-only web permission handler | Not applicable: WKWebView web notifications are not granted; native notifications use the bridge | — |
+| CSP header injected when missing (packaged) | Not portable to WKWebView for remote pages; the application origin must send its own CSP | Gap, 4e |
+| `did-fail-load` retry dialog | Not ported: wry reports no main-frame load failure | Gap, 4e |
+| Single-instance lock | LaunchServices keeps one instance of a bundled macOS app | — |
+| Auth: `beginAuth`, `completeAuth`, `adoptAuthSession`, `signOut`, Better Auth events | Commands with validation; placeholder auth; `browser-auth` not advertised; sign-out broadcast | `ipc_tests`; implementation 4d |
+| Local Codex runtimes | Commands with validation; events routed to the starting window; placeholder broker | `ipc_tests`; implementation 4d |
+| Updater, `update-ready`, "Check for Updates…" | Menu item calls a no-op updater, like an unconfigured Electron build; `updates` not advertised | Implementation 4e |
+
+Known behavior difference: wry asks the navigation hook about every frame, not
+only the main frame. Inert `about:blank`/`about:srcdoc` frames and same-origin
+`blob:` URLs stay allowed. A cross-origin `https` iframe (for example an agent
+artifact preview on a storage origin) opens in the browser instead of loading
+inline. Packaged acceptance in 4e must check previews.
+
+What 4d needs: a `DesktopAuth` implementation. It must handle the PKCE request to
+`/auth/desktop`, callbacks on `com.forge.desktop` (`.dev` for development)
+through `RunEvent::Opened`, and binding the callback to the initiating window
+label. It must also adopt cookies into WKWebView (`Webview::set_cookie`), restore
+the session at startup, and keep offline sign-out working. Unbundled development
+builds also need the `.dev` scheme registered. A `LocalRuntimes` implementation
+must handle Codex discovery and supervision, using the existing sink and stopping
+on `RunEvent::Exit`.
+
+What 4e needs: bundle activation, signing and notarization, and an updater with
+release metadata. Packaged acceptance must cover notification clicks, vibrancy,
+deep links, load-failure handling, CSP and iframe previews.
+
+Verification evidence, all at commit `544a51d`:
+
+- `cargo test -p forge-desktop` passes 46 tests. Twelve of them drive the real
+  generated ACL through the Tauri mock runtime: every command is denied from
+  other, `http` and suffix origins, from foreign windows and from a window that
+  navigated away. The JavaScript contract test passes 7 tests against the
+  Electron preload. Renaming a bridge command fails the contract test, and
+  widening the capability to `https://*` fails the scope test. Both mutations
+  were reverted.
+- Tauri release build, `FORGE_DESKTOP_APP_ORIGIN=https://app.forge.example bun
+  run desktop:tauri:build`, built `target/release/Forge` (exit 0, 8m 12s). The
+  binary contains the fixture origin and no development origin. `rust-objcopy`
+  aborted while stripping debug info; this is a toolchain warning from the
+  workspace `strip = "debuginfo"` setting, and the binary was still produced.
+  With the origin unset or `http://`, a `custom-protocol` build fails. Nothing
+  was bundled, launched, signed, notarized or published. Log:
+  `.forge/rust-rewrite/milestone-4c-tauri-build.log`.
+- Full gate, run with `node scripts/verify-rust-rewrite.mjs` and
+  `LC_ALL=en_US.UTF-8` (Postgres refuses to start without a locale): source
+  checks, formatting, Clippy, all 868 Rust tests and three typechecks passed.
+  The reference step could not bind its fixed fixture ports because another
+  crew session's gate held them. Log: `.forge/rust-rewrite/milestone-4c.log`
+  (exit 1).
+- The reference step rerun alone once the ports were free. Every assertion
+  passed: 28 loop scheduler tests, 37 agent runtime tests, and 2,942 app tests,
+  including the new contract test. Nine app UI tests timed out at the default
+  5 seconds; 607 external-fixture tests remain skipped. Log:
+  `.forge/rust-rewrite/milestone-4c-reference.log` (exit 1).
+- The timeouts come from machine load (load average 45 to 60 from five
+  concurrent crew gates), not from 4c, which changes no file under
+  `apps/forge/src`. Each run failed a different set. Attempt 3 failed five
+  other tests: three timeouts and two element queries that gave up waiting
+  (`.forge/rust-rewrite/milestone-4c-attempt3.log`). An untouched checkout of
+  the base commit `d303bed` failed two under the same load. Running the affected files alone timed out 21 of 50 tests, all
+  timeouts (`.forge/rust-rewrite/milestone-4c-flaky-isolated.log`). Attempt 4
+  also hit three Rust timing failures in `agents_http` and `loop_recovery`
+  that passed in every other run (`.forge/rust-rewrite/milestone-4c-attempt4.log`).
+  Timeouts and assertions were left unchanged. A clean full gate still needs a
+  quiet machine.
+- Earlier logs: `milestone-4c-initial.log` (Postgres refused to start without
+  `LC_ALL`) and `milestone-4c-interrupted.log` (the `bun` wrapper received an
+  external SIGTERM).
+- Not run: packaged acceptance (4e), and the live browser sign-in and Codex
+  runtime paths (4d).
