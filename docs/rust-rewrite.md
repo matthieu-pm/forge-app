@@ -153,8 +153,7 @@ bun run rewrite:verify
 `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` configured, the host also serves the
 ported email authentication/session and workspace routes. Verification mail uses
 `RESEND_API_KEY` and `RESEND_FROM_EMAIL`; tests inject a local capture adapter.
-Readiness returns 503 until the whole application is implemented and qualified;
-these routes do not represent a completed rewrite.
+`/api/health/ready` applies the reference readiness checks (milestone 5).
 
 ## Evidence
 
@@ -4547,4 +4546,52 @@ firefox` (Playwright 1.62.1), `FORGE_FILE_BROWSER_TESTS=1 vitest run
 src/application/files/file-preview.browser.test.ts` passed 2 of 2 (Chromium
 and Firefox block active HTML and SVG previews). Log:
 `.forge/rust-rewrite/milestone-5-file-preview-browser.log` (exit 0).
+
+#### Readiness
+
+`/api/health/ready` returned a fixed 503 until now. It now runs the
+reference's `checkWebReadiness` boundaries in the same order, with the same
+codes and 5-second bound per check, against the server's own pool:
+
+1. configuration: the deployment profile and the `app` service configuration
+   (`CONFIGURATION_INVALID`);
+2. database: `SELECT 1` (`DATABASE_UNAVAILABLE`; a host without a database is
+   never ready);
+3. schema: every migration receipt in `migrations.generated.json`, in order.
+   When native agent delivery is composed, `forge_hosted` must also verify
+   (`SCHEMA_NOT_READY`);
+4. runtime, when agents are enabled: the runtime's `/health/ready` must answer
+   `READY`. With `FORGE_RUST_AGENT_TRANSPORT=native` this probes
+   `FORGE_NATIVE_AGENT_RUNTIME_URL` instead of the EVE deployment
+   (`RUNTIME_UNAVAILABLE`);
+5. storage, when private Blob storage is configured (`STORAGE_UNAVAILABLE`).
+
+A host built without operations settings still answers 503
+`CONFIGURATION_INVALID`. The operations monitor uses the same function, so
+its fallback page now also covers `forge_hosted` and the native runtime.
+
+Native runtime (`forge-agent-runtime`):
+
+- `/health/ready` keeps the reference order. The EVE runtime owned no SQL pool,
+  but the native runtime owns its private journal, so its database check runs
+  `SELECT 1` and its schema check requires exactly this build's journal
+  migrations (version 8).
+- `/eve/v1/health` (GET and HEAD) now exists. EVE answers it unconditionally
+  with `{"ok":true,"status":"ready","workflowId":…}`; the staging environment
+  check reads it as runtime readiness. The native runtime answers the same
+  shape, with `workflowId` `forge-native-runtime`, only when its readiness is
+  `READY`, and 503 `{"ok":false,"status":"unavailable"}` otherwise.
+- The old `/ready` placeholder (503 `rewrite-not-qualified`) is removed.
+
+Tests: a routed web test covers ready, invalid configuration, no database, an
+unreachable database, and a native runtime that is ready or not, checking that
+the native origin is the one probed. A runtime test covers a migrated journal,
+a reachable database without the journal, an unreachable database and invalid
+configuration. The runtime CLI test now expects `READY` and `/eve/v1/health`
+from the real binary on a migrated journal, and 404 for `/ready`. Run through
+`scripts/test-rust-postgres.py --test operations --test configuration --test
+health`: 41 passed, 0 failed
+(`.forge/rust-rewrite/milestone-5-readiness-tests.log`). Clippy on
+`forge-server` and `forge-agent-runtime`, all targets: exit 0
+(`.forge/rust-rewrite/milestone-5-readiness-clippy.log`).
 
