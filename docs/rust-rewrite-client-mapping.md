@@ -202,7 +202,10 @@ its own Rust endpoint and an HTTP acceptance test in
   is opened. An address that already has an account gets the same
   `{status: true}` and no mail. `verify-email` also completes
   `change-email-confirmation` tokens. The legacy one-step token (no
-  `requestType`) is refused: Forge's Better Auth never issued it.
+  `requestType`) is refused: Forge's Better Auth never issued it. One
+  deliberate difference: if the new address got an account between the request
+  and the link, Better Auth fails with a 500 after creating a session; Rust
+  refuses with `USER_ALREADY_EXISTS` and creates no session.
 - The operator, cron and desktop-update routes listed as not ported above
   (milestone 4e).
 - A few refusals are less specific than the Start reference, because Rust
