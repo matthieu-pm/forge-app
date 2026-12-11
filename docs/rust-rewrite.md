@@ -124,6 +124,7 @@ gate pass.
 | 4e1 | Desktop release, update and operator routes | Passed |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Passed for the integration gate; interactive packaged checks skipped (see 4e) |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
+| 5a | Local fixtures for Neon-guarded suites | Implemented; 3 real failures found; full gate blocked (disk full) |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
 Rust workspace tests, Rust formatting and Clippy. Database, browser, live-provider
@@ -4498,3 +4499,161 @@ sign-in, restart recovery, the ChatGPT plan OAuth flow, a real Codex runtime,
 notification clicks, update-dialog buttons and screenshots. They stay skips. On
 this result, 4b, 4d and 4e1 are marked Passed, and 4e is marked Passed for the
 gate with those packaged checks still listed as skipped.
+
+### Milestone 5a
+
+Local fixtures for the Neon-guarded database suites. Milestone 5 found that
+593 of the gate's 607 skipped JS tests, in 27 files, only accept the Neon
+staging branch. With the user's approval, the guards now also accept a
+loopback "disposable local" target that the reference runner creates for each
+run. No test assertion changed.
+
+#### How the guard was widened
+
+`assertMigrationTarget` in `apps/forge/scripts/lib/serialized-migrations.ts`
+takes a new target kind, `disposable-local` (type `DisposableLocalTarget`,
+`branchId: null`). It is accepted only when all of these hold:
+
+- `FORGE_DISPOSABLE_LOCAL_POSTGRES_RUN` is set to a 16-hex-digit run ID. Only
+  `scripts/test-reference-postgres.py` sets it, with a fresh random ID per run.
+  Without it, every local target is rejected.
+- The target host is the literal `127.0.0.1` or `[::1]`. `localhost` and any
+  other name are rejected, so DNS plays no part.
+- The database name is `forge_local_<run ID>_<suffix>`. Databases from another
+  run, or with any other name, are rejected.
+- The URL has an explicit port and no query string or fragment, so no
+  `host=`, `sslmode` or other routing override.
+- No production release is passed; a local target never takes one.
+
+The checked-in targets keep their original type (`MigrationTarget`) and their
+original checks, with or without the opt-in: exact Neon host, port 5432,
+`sslmode=require` or `verify-full`, a `br-` branch ID and the expected
+database. `scripts/migrate-database.ts` is unchanged and cannot name the local
+kind.
+
+`apps/forge/scripts/lib/isolated-test-database.ts` adds the shared helper:
+
+- `isolatedTestTarget(environment, connection)` returns the checked-in target
+  exactly as before, unless the connection's host is loopback. Then it builds
+  the local target from the URL, runs `assertMigrationTarget` on it, and points
+  this process's Neon driver at the runner's proxy (`neonConfig.wsProxy`,
+  plain `ws://`). A non-loopback URL never becomes a local target.
+- `assertIsolatedTestConnection` uses the same helper.
+- `verifyIsolatedTestIdentity` checks a local target against the server
+  itself: `current_database()` must match, `neon.branch_id` must be unset,
+  `inet_server_addr()` must be loopback, and the database comment must be
+  `forge-disposable-local:<run ID>`, which the runner writes.
+- Called without a target (as `integration-fixtures.ts` and
+  `database-release-rehearsal.ts` do), it still checks staging, unless the
+  runner opted in and the server reports a loopback address with no Neon
+  branch. The new `defaultIsolatedTestTarget` holds that rule.
+  `applyRehearsalRelease` uses it instead of a hard-coded staging target.
+
+Why it stays safe: staging and production are only ever matched by their
+checked-in identities, unchanged. A local target needs a loopback IP literal,
+a run ID that only the runner sets, and a database name carrying that run ID.
+The server must also confirm loopback and the runner's marker before any
+fixture write. Nothing imitates staging: there is no DNS override, no TLS, and
+no `neon.branch_id` setting (it stays NULL locally). No run connects to
+staging or production.
+
+20 test files changed mechanically: each inline
+`{ environment: X, ...DATABASE_TARGETS[X] }` became
+`isolatedTestTarget(X, <connection>)`, and the `DATABASE_TARGETS` import
+became the helper's import. The other 7 already called
+`assertIsolatedTestConnection` and needed no edit.
+
+Guard tests: `apps/forge/scripts/lib/isolated-test-database.test.ts`, 7 tests.
+They cover a local target accepted with the opt-in; every local target
+rejected without it (including through `runSerializedMigrations` before any
+query); other runs' names, non-loopback hosts (`localhost`, `10.0.0.5`,
+`127.0.0.2`, the staging host), parameters, implicit ports and a production
+release rejected; staging and production behavior unchanged with and without
+the opt-in; and the server-side identity checks.
+
+#### Runner and proxy
+
+`scripts/test-reference-postgres.py` runs a second phase after the existing
+`bun run test`, under the same machine-wide lock and fixed-port wait:
+
+- One fresh cluster on fixed port 56593, owner `forge_reference_test`.
+- `scripts/neon-local-wsproxy.mjs` on fixed port 56594: a small Bun relay,
+  like Neon's open-source wsproxy, from WebSocket frames to that one Postgres
+  port. It refuses any other `address`. `@neondatabase/serverless` reaches
+  local Postgres through it unchanged.
+- A template database migrated by `apps/forge/scripts/migrate-disposable-local.ts`
+  through the same `runSerializedMigrations` (so `drizzle.__drizzle_migrations`
+  and the recovery triggers match a real migration). The suites assert that
+  ordinary application queries run as the non-owner role
+  `forge_staging_web`, so the runner creates that role in the throwaway cluster
+  with the grants `for41-migrate-acceptance.ts` gives it. No guard trusts role
+  names.
+- Each suite runs alone, in its own `vitest run`, against its own database
+  copied from the template (or empty, for `serialized-migrations`, which applies
+  the history itself). URL suites get the owner URL; credential-file suites get
+  a JSON file with `connection` and `applicationConnection`.
+  `member-capacity` gets `FORGE_TEST_REUSE_MEMBER_CAPACITY=1`, its documented
+  mode for a database whose capacity triggers already exist.
+
+`python3 scripts/test-reference-postgres.py --neon-guarded-only [file ...]`
+runs only this phase, for local reruns. The gate passes no arguments.
+
+`uploads.postgres` (19) and `file-delivery.postgres` (7) keep the new guard
+but stay skipped: they also write to the staging private Blob store, a live
+provider.
+
+#### Results
+
+| Suites | Files | Tests | Result |
+| --- | --- | --- | --- |
+| Run locally | 25 | 567 | 540 passed, 6 failed, 21 not run (failed `beforeAll`) |
+| Live staging Blob provider | 2 | 26 | Skipped |
+
+The failures are real. Each would fail the same way on staging, because the
+cause is in the current TypeScript reference, not the fixture:
+
+- `subscription-reconciliation.postgres`, 5 tests: they call
+  `getWorkspaceSecuritySnapshot` with `sessionId: "fixture"` and never create
+  that session. FOR-39 (`9d625d7`, 29 Oct) made the snapshot require a live
+  session row, one day after these tests were written (`bada21c`). Each fails
+  with `ApplicationAccessError` from `currentCommandActor`.
+- `issues.postgres`, 1 test ("shares team configuration…"): it expects the
+  saved cycle settings back byte for byte. Since FOR-69 (`45ec47e`, 5 Nov),
+  `saveProductState` adds `"carryover":true` when the input has none.
+- `tenant-integrity.postgres`: its `beforeAll` asserts that every primary-key
+  table has the `forge_immutable_identity` trigger. 25 tables added after
+  FOR-31 (`file_upload_intents` and `saved_views` through `inbox_activity`)
+  have none in the migrations, so the assertion fails and its 21 tests do not
+  run.
+
+These assertions were left unchanged. Fixing them (the tests or the schema) is
+a decision for their owners on `main`.
+
+No Rust comparison path for these suites: they import the TypeScript modules
+directly, and the gate has no step that runs JS suites against the Rust host.
+The Rust side of the same behavior is covered by its own Postgres tests in
+`scripts/test-rust-postgres.py` and the source-fixture checks.
+
+Counts come from one run of all 25 files
+(`.forge/rust-rewrite/5a-neon-local-first.log`, exit 1). In that run,
+`database-release-rehearsal` also failed: `applyRehearsalRelease` still
+hard-coded the staging target. After the `defaultIsolatedTestTarget` fix it
+passed 2 of 2, and `integration-fixtures` passed 1 of 1 again, in a
+`--neon-guarded-only` rerun. 22 of 25 files pass; the 3 failing files are the
+real failures below.
+
+Guard unit tests: `isolated-test-database.test.ts` 7 of 7,
+`serialized-migrations.test.ts` and the other `scripts/lib` tests pass (131
+passed, 8 environment-skipped). `bun run typecheck` for `apps/forge` passes.
+`rust/reference-inventory.json` was regenerated: the `scripts` area gained one
+source and one test file.
+
+Gate: not passed. `bun run rewrite:verify` on `ef772b7` started at a 1-minute
+load of 12.0 and exited 1 after 15 minutes. The machine's data volume was full
+(289 MB free of 926 GB). The Rust test build and the reference step stopped
+with `No space left on device`. The inventory check also failed, because the
+inventory had not been regenerated yet (fixed in `fddd5ef`). No assertion
+failed in that run. Log: `.forge/rust-rewrite/5a-gate.log` (exit 1). Once the
+machine has space, the gate has to be rerun. Because the 3 real failures are
+now enabled, it will exit 1 until their owners fix them or decide how to
+handle them.
