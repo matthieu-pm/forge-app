@@ -48,6 +48,21 @@ pub fn js_length(value: &str) -> usize {
     value.encode_utf16().count()
 }
 
+/// `String.prototype.slice(0, max)` in UTF-16 units. A surrogate pair cut in
+/// half is dropped, since Rust strings cannot hold a lone surrogate.
+pub fn js_truncate(value: &str, max: usize) -> String {
+    let mut units = 0;
+    let mut end = 0;
+    for (index, character) in value.char_indices() {
+        units += character.len_utf16();
+        if units > max {
+            break;
+        }
+        end = index + character.len_utf8();
+    }
+    value[..end].to_string()
+}
+
 fn is_js_whitespace(character: char) -> bool {
     matches!(
         character,
@@ -445,7 +460,10 @@ pub struct ResolveLocalRuntimeToolCall {
     pub run_id: String,
     pub request_id: String,
     pub success: bool,
-    pub output: Value,
+    /// `None` when the renderer omitted it (`undefined`), which the broker
+    /// forwards differently from an explicit `null`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<Value>,
 }
 
 pub fn resolve_local_runtime_tool_call(
@@ -460,13 +478,12 @@ pub fn resolve_local_runtime_tool_call(
         .as_bool()
         .ok_or_else(|| invalid("Expected success to be a boolean."))?;
     // `z.unknown()` accepts an omitted output; JSON.stringify then measures "undefined".
-    let output = object.get("output").cloned().unwrap_or(Value::Null);
-    let encoded = if object.contains_key("output") {
-        serde_json::to_vec(&output)
+    let output = object.get("output").cloned();
+    let encoded = match &output {
+        Some(output) => serde_json::to_vec(output)
             .map_err(|_| invalid("Tool output is not serializable."))?
-            .len()
-    } else {
-        "undefined".len()
+            .len(),
+        None => "undefined".len(),
     };
     if encoded > MAX_TOOL_OUTPUT_BYTES {
         return Err(invalid("Local tool output exceeds the IPC size limit."));

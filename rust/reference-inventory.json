@@ -9,7 +9,7 @@
     {
       "area": "apps/forge/electron",
       "sourceFiles": 23,
-      "testFiles": 15
+      "testFiles": 16
     },
     {
       "area": "apps/forge/electron.preload.vite.config.ts",

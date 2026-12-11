@@ -1,0 +1,83 @@
+{
+  "appOrigin": "https://forge.example",
+  "scheme": "com.forge.desktop",
+  "now": "2026-12-11T00:00:00.000Z",
+  "exchange": {
+    "state": "AbCdEfGhIjKlMnOp",
+    "verifier": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "code": "eyJpZGVudGlmaWVyIjoidGlja2V0LTEiLCJzdGF0ZSI6IkFiQ2RFZkdoSWpLbE1uT3AifQ",
+    "callback": "com.forge.desktop://auth/callback#token=eyJpZGVudGlmaWVyIjoidGlja2V0LTEiLCJzdGF0ZSI6IkFiQ2RFZkdoSWpLbE1uT3AifQ",
+    "request": {
+      "url": "https://forge.example/api/auth/electron/token",
+      "body": {
+        "token": "ticket-1",
+        "state": "AbCdEfGhIjKlMnOp",
+        "code_verifier": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      }
+    },
+    "setCookie": [
+      "__Secure-better-auth.session_token=tok.sig%3D; Path=/; HttpOnly; SameSite=Lax; Secure; Max-Age=604800"
+    ],
+    "jar": {
+      "__Secure-better-auth.session_token": {
+        "value": "tok.sig=",
+        "expires": "2026-12-18T00:00:00.000Z"
+      }
+    },
+    "cookieHeader": "__Secure-better-auth.session_token=tok.sig%3D",
+    "rendererCookies": [["__Secure-better-auth.session_token", "tok.sig%3D"]]
+  },
+  "jarMerges": [
+    {
+      "name": "keeps earlier cookies and replaces changed ones",
+      "previous": {
+        "theme": {
+          "value": "dark",
+          "expires": null
+        },
+        "__Secure-better-auth.session_token": {
+          "value": "old",
+          "expires": "2026-12-12T00:00:00.000Z"
+        }
+      },
+      "setCookie": [
+        "__Secure-better-auth.session_token=new%20value; Path=/; Max-Age=60",
+        "__Secure-better-auth.session_data=data; Path=/"
+      ],
+      "jar": {
+        "theme": {
+          "value": "dark",
+          "expires": null
+        },
+        "__Secure-better-auth.session_token": {
+          "value": "new value",
+          "expires": "2026-12-11T00:01:00.000Z"
+        },
+        "__Secure-better-auth.session_data": {
+          "value": "data",
+          "expires": null
+        }
+      },
+      "cookieHeader": "theme=dark; __Secure-better-auth.session_token=new%20value; __Secure-better-auth.session_data=data"
+    },
+    {
+      "name": "falls back to Expires when Max-Age is zero",
+      "previous": null,
+      "setCookie": [
+        "__Secure-better-auth.session_token=; Path=/; Max-Age=0; Secure",
+        "better-auth.dont_remember=x; Expires=Wed, 21 Oct 2015 07:28:00 GMT"
+      ],
+      "jar": {
+        "__Secure-better-auth.session_token": {
+          "value": "",
+          "expires": null
+        },
+        "better-auth.dont_remember": {
+          "value": "x",
+          "expires": "2015-10-21T07:28:00.000Z"
+        }
+      },
+      "cookieHeader": "__Secure-better-auth.session_token="
+    }
+  ]
+}

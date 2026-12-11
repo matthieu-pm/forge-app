@@ -9,6 +9,11 @@ describe("account session display", () => {
     expect(accountSessionDevice("Electron Macintosh").name).toBe(
       "Forge Desktop on macOS"
     )
+    expect(
+      accountSessionDevice(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Forge-Desktop/0.1.0"
+      ).name
+    ).toBe("Forge Desktop on macOS")
     expect(accountSessionDevice("Windows Chrome/130 Edg/130").name).toBe(
       "Edge on Windows"
     )

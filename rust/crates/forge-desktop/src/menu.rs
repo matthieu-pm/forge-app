@@ -310,6 +310,9 @@ mod tests {
         fn has_windows(&self) -> bool {
             true
         }
+        fn has_window(&self, _: &str) -> bool {
+            true
+        }
         fn emit_to(&self, _: &str, _: &HostEvent) {}
         fn broadcast(&self, _: &HostEvent) {}
         fn broadcast_except(&self, _: &HostEvent, _: &str) {}

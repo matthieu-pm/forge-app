@@ -26,6 +26,9 @@ pub struct WindowEnvironment {
     pub work_areas: WorkAreas,
     /// Applies the macOS sidebar material; requires a real native window.
     pub vibrancy: bool,
+    /// Identifies the desktop host to the application origin (see
+    /// [`crate::host_user_agent`]); `None` keeps the webview default.
+    pub user_agent: Option<String>,
 }
 
 /// Work areas of every connected display, in logical pixels.
@@ -121,7 +124,30 @@ impl<R: Runtime> WindowManager<R> {
     }
 
     pub fn create(&self, route: &str) -> Result<WebviewWindow<R>, BridgeError> {
+        self.create_with(route, None)
+    }
+
+    /// Creates a window whose first page loads only after `prepare` ran on it,
+    /// so session cookies can be restored before the renderer's first request.
+    pub fn create_prepared(
+        &self,
+        route: &str,
+        prepare: impl FnOnce(&WebviewWindow<R>),
+    ) -> Result<WebviewWindow<R>, BridgeError> {
         let url = self.route_url(route)?;
+        let window = self.create_with(route, Some("about:blank".parse().expect("valid URL")))?;
+        prepare(&window);
+        window.navigate(url).map_err(BridgeError::native)?;
+        Ok(window)
+    }
+
+    fn create_with(
+        &self,
+        route: &str,
+        initial: Option<Url>,
+    ) -> Result<WebviewWindow<R>, BridgeError> {
+        let url = self.route_url(route)?;
+        let url = initial.unwrap_or(url);
         let label = format!(
             "{WINDOW_LABEL_PREFIX}{}",
             self.next_id.fetch_add(1, Ordering::Relaxed)
@@ -178,6 +204,9 @@ impl<R: Runtime> WindowManager<R> {
                 }
                 NewWindowResponse::Deny
             });
+        if let Some(user_agent) = &self.environment.user_agent {
+            builder = builder.user_agent(user_agent);
+        }
         if let Some(bounds) = bounds {
             builder = builder
                 .position(bounds.x, bounds.y)
@@ -364,6 +393,10 @@ impl<R: Runtime> HostWindows for WindowManager<R> {
 
     fn has_windows(&self) -> bool {
         !self.windows().is_empty()
+    }
+
+    fn has_window(&self, label: &str) -> bool {
+        self.windows().iter().any(|window| window.label() == label)
     }
 
     fn emit_to(&self, label: &str, event: &HostEvent) {
