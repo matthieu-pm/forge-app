@@ -4288,8 +4288,10 @@ Updater (`src/updater.rs`):
   navigation delegate does not implement
   `webView:didFailProvisionalNavigation:withError:` or
   `webView:didFailNavigation:withError:`.
-  - At the first window, the host adds both methods to wry's delegate class.
-    It then sets each webview's delegate again, because WebKit records a
+  - At the first window, the host adds both methods to the class of the
+    webview's live delegate. It takes the class from the delegate object
+    because objc2 registers wry's class under a generated, version-specific
+    name. It then sets the delegate again, because WebKit records a
     delegate's optional methods when the delegate is set.
   - A watched window starts on `about:blank` and loads its route only after the
     observer is attached, so a failed first page is also reported.
@@ -4299,17 +4301,34 @@ Updater (`src/updater.rs`):
     caused by Forge's own navigation decisions.
   - Other failures show Electron's warning: "Forge couldn’t reach the
     application server.", with the error description underneath, and the
-    buttons Retry and Close Window. Retry loads the failing URL again when it
-    is on the application origin, and otherwise reloads.
+    buttons Retry and Close Window. The warning is a sheet on the failing
+    window, as with Electron's `showMessageBox(window, …)`. Retry loads the
+    failing URL again (`NSErrorFailingURLKey`) when it is on the application
+    origin, and otherwise reloads. Each reported failure is also logged to
+    stderr.
   - Differences from Electron: a window gets at most one prompt at a time
     instead of stacked boxes. Electron's dialog `title` is not shown on macOS,
     so it is dropped.
   - Unit tests cover the ignored codes, the retry target, both answers,
     windows that closed before or during the prompt, and one prompt per
     window.
-  - Not yet compiled or run: builds are on hold for the integration run. The
-    packaged check still to do is stopping the app origin and checking the
-    prompt, Retry and Close Window.
+  - The round 2 integration gate ran these 6 tests at `1f40c17`. Packaged
+    runs then found two bugs, both now fixed: a hardcoded class name, and a
+    missing failing URL. After the fixes, `cargo clippy -p forge-desktop
+    --all-targets -- -D warnings` passes and `cargo test -p forge-desktop`
+    passes 102 tests (`.forge/rust-rewrite/milestone-4e-load-failure-checks.log`).
+  - Packaged check (`.forge/rust-rewrite/milestone-4e-load-failure.log`). The
+    HTTPS front was stopped while the Rust server kept running:
+    - a warm `forge://inbox/load-failure` was reported as `NSURLErrorDomain
+      -1004`;
+    - a second link while the warning was open logged the failure but did not
+      add a second prompt;
+    - a cold start of the fixed build reported
+      `https://localhost:47443/` as the failing URL.
+  - Quitting through an Apple Event is refused (`-128`) while the sheet is
+    open, as AppKit does for any sheet.
+  - Not yet checked: the warning's appearance and its Retry and Close Window
+    buttons. Those need Screen Recording and Accessibility.
 
 Release scripts: `prepare-candidate.ts --host tauri [--bundle-dir]` takes the
 Tauri bundle. It zips `Forge.app` with `ditto` for Squirrel and adds
@@ -4369,14 +4388,29 @@ not passes:
   verified, and relaunches were done by quitting through an Apple Event);
 - screenshots and screen recordings.
 
-React UI rendering in WKWebView has not been checked yet. The checks above
-used the fixture page in place of the React UI. 4b (#80) is now merged into
-this branch. With `FORGE_ACCEPTANCE_UI=react`, the harness has the Rust server
-serve `apps/forge/dist/spa` through `FORGE_SPA_DIR` and forwards every path to
-it, WebSocket upgrades included. The desktop CSP layer wraps the SPA fallback,
-so the React document gets the same policy. The bundles under test were built
-before the build-year copyright was added, so they carry the static
-`Copyright © Forge`.
+React UI in WKWebView, non-interactive part. The checks above used the
+fixture page. 4b (#80) is now merged into this branch. With
+`FORGE_ACCEPTANCE_UI=react`, the harness has the Rust server serve
+`apps/forge/dist/spa` (`bun run build:spa`) through `FORGE_SPA_DIR`, and the
+HTTPS front forwards every path to it, WebSocket upgrades included. A rebuilt
+0.1.0 bundle (`Copyright © 2026 Forge`) was launched against it. Results, from
+`4e-acceptance/env/requests.jsonl`:
+
+- `/inbox` and `/` came back as the React `index.html` with the desktop CSP
+  and `vary: user-agent`.
+- WKWebView loaded every module script, the stylesheets and the Geist font
+  with 200s.
+- The app called `/api/workspace/auth-state` and `/api/auth/get-session`,
+  then loaded the sign-in route's chunks, including
+  `desktop-auth-capability`. So the React UI recognized the desktop host and
+  routed a signed-out session to sign-in.
+- One 404, `/img/Logo%20Forge.png`, is a 4b bug, not a desktop one:
+  `forge-server/src/spa.rs` looks files up by the raw request path without
+  percent-decoding it. It fails the same way in a browser. It was reported to
+  the orchestrator and not fixed here.
+
+Not yet checked: how the React UI looks and behaves in the window. That needs
+screenshots and input.
 
 Workarounds in the harness only:
 
@@ -4385,9 +4419,9 @@ Workarounds in the harness only:
   accept it. TLS verification is off for the loopback upload process only.
 - `stage-release.ts` adds x64 placeholders, because this Mac builds arm64 only
   and a release needs both architectures.
-- Building the DMG left a copy of `Forge.app` in `/Applications`. It came from
-  `bundle_dmg.sh`'s Applications link. That copy was removed and
-  unregistered.
+- The first DMG build left a copy of `Forge.app` in `/Applications`. That
+  copy was removed and unregistered. The three later bundle runs did not
+  repeat it, so its cause is unconfirmed.
 
 Left for a real release. Each item needs separate authorization:
 
