@@ -123,7 +123,7 @@ gate pass.
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Passed |
 | 4e1 | Desktop release, update and operator routes | Passed |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Passed for the integration gate; interactive packaged checks skipped (see 4e) |
-| 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
+| 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | In progress |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
 Rust workspace tests, Rust formatting and Clippy. Database, browser, live-provider
@@ -4498,3 +4498,53 @@ sign-in, restart recovery, the ChatGPT plan OAuth flow, a real Codex runtime,
 notification clicks, update-dialog buttons and screenshots. They stay skips. On
 this result, 4b, 4d and 4e1 are marked Passed, and 4e is marked Passed for the
 gate with those packaged checks still listed as skipped.
+
+### Milestone 5
+
+Work in progress. This section grows as each part lands.
+
+#### Environment-gated reference suites
+
+Every gate so far has skipped 607 JS tests in 31 files. Each file was run on
+its own to count them (`vitest run <file>`, no fixture variables set):
+
+| Group | Files | Tests | What they need |
+| --- | --- | --- | --- |
+| Neon staging branch, URL variables | `member-capacity` 17, `subscription-reconciliation` 62, `usage-ledger` 23, `workspace-trial` 12, `team-capacity` 23, `team-visibility` 6, `serialized-migrations` 3, `integration-fixtures` 1, `database-release-rehearsal` 2 | 149 | A `postgresql://` URL that passes `assertMigrationTarget` or `assertIsolatedTestConnection` |
+| Neon staging branch, credential files | `commands` 24, `documents` 20, `imports` 43, `definitions` 19, `issues` 147, `loops` 41, `monitor` 6, `initiatives` 7, `projects` 17, `preferences` 12, `profiles` 10, `resource-authorization` 13, `team-resources` 13, `template-application` 11, `saved-views` 14, `tenant-integrity` 21, `uploads` 19, `file-delivery` 7 | 444 | A JSON credential file whose URL passes the same guards for one of the staging-derived targets in `database-targets.ts` |
+| Live staging providers | `staging-providers.integration` 4, `vercel-artifact-blob-store.integration` 1, `private-files.acceptance` 7 | 12 | Staging provider credentials (below) |
+| Local browser | `file-preview.browser` 2 | 2 | `FORGE_FILE_BROWSER_TESTS=1` and Playwright's Chromium and Firefox |
+
+The 593 database tests are not just waiting for a local URL. Their guards
+accept only the registered Neon staging branch: the exact direct host
+(`ep-blue-shadow-zauhwkjz.c-2.eu-west-2.aws.neon.tech`), port 5432,
+`sslmode=require` or `verify-full`, the expected database name, and a
+`neon.branch_id` setting equal to `br-autumn-union-za0opf1e`. They connect
+through `@neondatabase/serverless` over WebSockets, so plain local Postgres
+would also need a Neon-compatible WebSocket proxy. Passing these guards locally
+would mean impersonating staging, which this milestone does not do. Running
+them against a local cluster needs a new loopback "disposable local" target
+kind in the guards. That is a change to a safety guard, so it was sent to the
+orchestrator for the user's decision rather than made here.
+
+The 12 live-provider tests stay skipped. Running them needs, each with separate
+authorization:
+
+- `vercel-artifact-blob-store.integration`: `FORGE_STAGING_BLOB_TEST_TOKEN`, a
+  read-write token for the staging private Blob store `store_HCogFKvO1n2cbJw7`.
+- `private-files.acceptance`: the same token, plus
+  `FORGE_FILE_STORAGE_TEST_DATABASE_FILE` for the staging
+  `forge_file_storage_acceptance_v2` database,
+  `FORGE_FILE_STORAGE_TEST_MANIFEST`, and two runs with
+  `FORGE_FILE_STORAGE_TEST_PHASE=writer` then `reader`.
+- `staging-providers.integration`: `FORGE_STAGING_PROVIDER_TEST_ENV`, a JSON
+  file with the registered staging provider credentials
+  (`STAGING_INTEGRATIONS`, including `POLAR_ACCESS_TOKEN`), whose digests must
+  match `staging-credentials.ts`.
+
+Local browser suite: after `playwright install chromium-headless-shell
+firefox` (Playwright 1.62.1), `FORGE_FILE_BROWSER_TESTS=1 vitest run
+src/application/files/file-preview.browser.test.ts` passed 2 of 2 (Chromium
+and Firefox block active HTML and SVG previews). Log:
+`.forge/rust-rewrite/milestone-5-file-preview-browser.log` (exit 0).
+
