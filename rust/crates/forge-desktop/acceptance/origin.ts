@@ -1,9 +1,11 @@
 // Local HTTPS origins for packaged acceptance of the Tauri host.
 //
 // - App origin (FORGE_ACCEPTANCE_APP_PORT): `/api/*` goes to the real Rust
-//   server. Every other path is a fixture page standing in for the React UI
-//   (milestone 4b); it is served with the headers the Rust server returned for
-//   the same request, so the desktop CSP the host sees is the server's own.
+//   server. With FORGE_ACCEPTANCE_UI=react, every path does, and Rust serves the
+//   built React SPA (FORGE_SPA_DIR); WebSocket upgrades are passed through.
+//   Otherwise every other path is a fixture page standing in for the React UI,
+//   served with the headers the Rust server returned for the same request, so
+//   the desktop CSP the host sees is the server's own.
 // - Download origin (FORGE_ACCEPTANCE_DOWNLOAD_PORT): a fake R2 bucket with the
 //   S3 calls `upload-candidate.ts` makes (path-style PUT and HEAD) and public
 //   GETs, as the R2 custom domain serves them.
@@ -60,16 +62,63 @@ function copyHeaders(upstream: Headers) {
   return headers
 }
 
-function serveLoopback(port: number, fetch: (request: Request) => Promise<Response>) {
-  for (const hostname of ["127.0.0.1", "::1"]) Bun.serve({ hostname, port, tls, fetch })
+type Upgrade = { path: string; headers: Record<string, string>; upstream?: WebSocket; queue: (string | Buffer)[] }
+type Handler = (request: Request, server: Bun.Server) => Promise<Response | undefined>
+
+function serveLoopback(port: number, fetch: Handler) {
+  for (const hostname of ["127.0.0.1", "::1"]) {
+    Bun.serve<Upgrade, never>({
+      hostname,
+      port,
+      tls,
+      fetch,
+      websocket: {
+        open(client) {
+          const upstream = new WebSocket(`${rustOrigin.replace(/^http/, "ws")}${client.data.path}`, {
+            headers: client.data.headers,
+          } as unknown as string[])
+          client.data.upstream = upstream
+          upstream.binaryType = "arraybuffer"
+          upstream.onopen = () => {
+            for (const message of client.data.queue.splice(0)) upstream.send(message)
+          }
+          upstream.onmessage = (event) =>
+            client.send(typeof event.data === "string" ? event.data : new Uint8Array(event.data as ArrayBuffer))
+          upstream.onclose = (event) => client.close(event.code === 1005 ? 1000 : event.code, event.reason)
+          upstream.onerror = () => client.close(1011, "upstream error")
+        },
+        message(client, message) {
+          const upstream = client.data.upstream
+          if (upstream?.readyState === WebSocket.OPEN) upstream.send(message)
+          else client.data.queue.push(message)
+        },
+        close(client) {
+          client.data.upstream?.close()
+        },
+      },
+    })
+  }
 }
 
-serveLoopback(Number(required("FORGE_ACCEPTANCE_APP_PORT")), async (request) => {
+const reactUi = process.env.FORGE_ACCEPTANCE_UI === "react"
+
+serveLoopback(Number(required("FORGE_ACCEPTANCE_APP_PORT")), async (request, server) => {
     const url = new URL(request.url)
     const path = url.pathname + url.search
     const userAgent = request.headers.get("user-agent") ?? ""
-    if (url.pathname.startsWith("/api/")) {
+    if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+      const headers: Record<string, string> = {}
+      for (const name of ["cookie", "user-agent", "origin"]) {
+        const value = request.headers.get(name)
+        if (value) headers[name] = value
+      }
+      record({ origin: "app", method: "WS", path, desktop: userAgent.includes("Forge-Desktop/") })
+      if (server.upgrade(request, { data: { path, headers, queue: [] } })) return undefined
+      return new Response("WebSocket upgrade failed.", { status: 400 })
+    }
+    if (url.pathname.startsWith("/api/") || reactUi) {
       const response = await forward(request, path)
+      const html = response.headers.get("content-type")?.startsWith("text/html")
       record({
         origin: "app",
         method: request.method,
@@ -77,6 +126,7 @@ serveLoopback(Number(required("FORGE_ACCEPTANCE_APP_PORT")), async (request) => 
         status: response.status,
         desktop: userAgent.includes("Forge-Desktop/"),
         updater: url.pathname.startsWith("/api/desktop/updates/"),
+        ...(html ? { document: "spa", csp: response.headers.get("content-security-policy") } : {}),
       })
       return new Response(response.body, {
         status: response.status,

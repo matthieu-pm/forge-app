@@ -12,6 +12,7 @@ use url::Url;
 use crate::bridge::{BridgeError, HostWindows, WINDOW_LABEL_PREFIX, ZoomChange};
 use crate::contract::{ThemeSource, is_route_path};
 use crate::events::{HOST_EVENT, HostEvent};
+use crate::load_failure::LoadFailures;
 use crate::navigation::{NavigationDecision, classify_navigation, classify_webview_navigation};
 use crate::window_state::{self, Rectangle, WindowState, WindowStateStore};
 
@@ -29,6 +30,9 @@ pub struct WindowEnvironment {
     /// Identifies the desktop host to the application origin (see
     /// [`crate::host_user_agent`]); `None` keeps the webview default.
     pub user_agent: Option<String>,
+    /// Offers Retry / Close Window when a page fails to load; requires a real
+    /// WKWebView, so the mock runtime passes `None`.
+    pub load_failures: Option<Arc<LoadFailures>>,
 }
 
 /// Work areas of every connected display, in logical pixels.
@@ -146,8 +150,16 @@ impl<R: Runtime> WindowManager<R> {
         route: &str,
         initial: Option<Url>,
     ) -> Result<WebviewWindow<R>, BridgeError> {
-        let url = self.route_url(route)?;
-        let url = initial.unwrap_or(url);
+        let target = self.route_url(route)?;
+        // A failure of the first page must reach the prompt, so a watched window
+        // starts blank and loads its route once the observer is attached.
+        let watched = self.environment.load_failures.is_some();
+        let deferred = initial.is_none() && watched;
+        let url = match initial {
+            Some(url) => url,
+            None if watched => "about:blank".parse().expect("valid URL"),
+            None => target.clone(),
+        };
         let label = format!(
             "{WINDOW_LABEL_PREFIX}{}",
             self.next_id.fetch_add(1, Ordering::Relaxed)
@@ -217,8 +229,43 @@ impl<R: Runtime> WindowManager<R> {
         let window = builder.build().map_err(BridgeError::native)?;
         self.labels.lock().expect("labels lock").push(label.clone());
         self.watch(&window);
+        if let Some(failures) = &self.environment.load_failures {
+            self.watch_load_failures(&window, failures);
+        }
+        if deferred {
+            window.navigate(target).map_err(BridgeError::native)?;
+        }
         Ok(window)
     }
+
+    /// Sends this window's main-frame load failures to `failures`. The prompt
+    /// blocks, so it runs off the main thread.
+    #[cfg(target_os = "macos")]
+    fn watch_load_failures(&self, window: &WebviewWindow<R>, failures: &Arc<LoadFailures>) {
+        use crate::load_failure::{TauriFailedWindow, webkit};
+        let failures = Arc::clone(failures);
+        let app = self.app.clone();
+        let app_origin = self.app_origin.clone();
+        let label = window.label().to_string();
+        let observed = label.clone();
+        let observer: crate::load_failure::Observer = Arc::new(move |failure| {
+            let failures = Arc::clone(&failures);
+            let window = TauriFailedWindow {
+                app: app.clone(),
+                label: label.clone(),
+                app_origin: app_origin.clone(),
+            };
+            tauri::async_runtime::spawn_blocking(move || {
+                failures.handle(&window.label, &failure, &window);
+            });
+        });
+        let _ = window.with_webview(move |webview| {
+            webkit::observe(webview.inner(), &observed, observer);
+        });
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn watch_load_failures(&self, _window: &WebviewWindow<R>, _failures: &Arc<LoadFailures>) {}
 
     #[cfg(target_os = "macos")]
     fn native_chrome<'a>(
@@ -267,7 +314,11 @@ impl<R: Runtime> WindowManager<R> {
             };
             match event {
                 WindowEvent::CloseRequested { .. } => manager.remember_geometry(&tracked),
-                WindowEvent::Destroyed => manager.forget(tracked.label()),
+                WindowEvent::Destroyed => {
+                    #[cfg(target_os = "macos")]
+                    crate::load_failure::webkit::forget(tracked.label());
+                    manager.forget(tracked.label());
+                }
                 WindowEvent::ThemeChanged(_) => manager.repaint(),
                 _ => {}
             }
