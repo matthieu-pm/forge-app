@@ -4595,3 +4595,90 @@ health`: 41 passed, 0 failed
 `forge-server` and `forge-agent-runtime`, all targets: exit 0
 (`.forge/rust-rewrite/milestone-5-readiness-clippy.log`).
 
+#### Migration rehearsal
+
+`node scripts/rehearse-rust-cutover.mjs` rehearses the move from main's
+TypeScript app to the Rust server on a disposable loopback PostgreSQL cluster,
+then both rollbacks. It needs a detached, installed checkout of main
+(`git worktree add --detach .forge/m5-main origin/main`, then `bun install`).
+The helper `apps/forge/scripts/rust-cutover-rehearsal.mjs` is copied into that
+checkout for the run, so every "main" step runs main's own code. Main's Neon
+driver reaches the local cluster through a loopback WebSocket bridge, as
+`serve-sla-acceptance.mjs` already does. No `.env` file, provider key or
+registered Neon target is read.
+
+Migration order: main (`0eec921`) has 79 migrations (0000 to 0078). They are
+byte-identical to the rewrite's first 79, with the same journal timestamps.
+The rewrite appends `0079_agent_auto_connection_preference` and
+`0080_desktop_updater_artifacts`, whose timestamps are later than main's last.
+(0079 originated on the rewrite branch, not on main.) Drizzle's migrator, which
+writes the same receipts as the guarded release migrator, applies only those
+two on top of main's journal.
+
+Steps and results (run on `fc04af8` plus the rehearsal scripts; 33 checks
+passed, 0 failed):
+
+1. Main's migrator applies 79 migrations. Main's readiness and production
+   preflight accept them.
+2. Main's own commands seed the data: two users with Better Auth password
+   hashes, one workspace, two teams (`createTeam`), six issues
+   (`createCanonicalIssue`) and three comments (`commandIssueComment`). An
+   EVE-era agent thread with an EVE session ID and a completed run is written
+   with SQL, because no EVE deployment runs here. Main's `readCanonicalIssues`
+   reads all six back.
+3. Backups: `pg_dump -Fc` of the app database (public, drizzle and, after
+   cutover, `forge_hosted`) and, separately, the runtime database.
+4. Before the rewrite's migrations, Rust's `forge-production-schema` and the
+   rewrite's TypeScript preflight both block promotion with the `BLOCKED`
+   message.
+5. The rewrite's migrator applies exactly 0079 and 0080 (81 receipts). The new
+   selection check and the `tar.gz` kind and `updater_signature` column are
+   present. The rewrite's readiness and preflight pass. Main's readiness and
+   preflight still pass on the expanded schema. Every one of the 107 tables
+   has the same row count and content digest as before, except the receipt
+   table.
+6. `forge-hosted migrate` runs twice (idempotent) and `verify` passes. Public
+   data is unchanged. `forge-agent-runtime migrate` runs twice on the separate
+   runtime database, which ends at journal versions 1 to 8.
+7. With the EVE transport and no EVE deployment, Rust readiness reports 503
+   `RUNTIME_UNAVAILABLE`, as it should. With the native transport and the
+   native runtime running, the runtime reports `READY` and `/eve/v1/health`
+   ready, and the web host reports `READY`.
+8. A user seeded by main signs in on Rust with their password. Rust's
+   `GET /api/workspace/issues` returns the same snapshot as main's
+   `readCanonicalIssues` for the same user: workspace, user, all six records
+   field by field, projects and cycles. One difference is expected. Main
+   orders records by number only, so equal numbers in different teams have no
+   defined order; Rust breaks those ties by id. The check compares in
+   (number, id) order and requires Rust's numbers to be non-decreasing.
+9. Rust lists the EVE-era thread and leaves its EVE session untouched. Under
+   the native transport, Rust refuses to start work from an EVE session
+   ("needs migration") without saving a checkpoint; the existing
+   `legacy_and_foreign_cursors_and_malformed_approvals_cannot_start_work` test
+   covers that path.
+10. Rust accepts a new issue after cutover.
+11. Application rollback: with Rust stopped, main's code reads all seven issues,
+    including the one Rust wrote. Dropping `forge_hosted` leaves every public
+    table unchanged.
+12. Restore rollback: both dumps restore into fresh databases. The app database
+    matches the pre-cutover snapshot exactly (79 receipts, no `forge_hosted`),
+    and main's readiness accepts it.
+
+Log: `.forge/rust-rewrite/milestone-5-rehearsal.log` (exit 0). Report:
+`.forge/rust-rewrite/milestone-5-rehearsal.json`. The dumps stay in
+`.forge/rust-rewrite/m5-rehearsal/backups/`; the cluster is deleted.
+
+Not rehearsed:
+
+- Importing EVE conversations into the native journal. No import exists, and
+  the native client refuses EVE sessions. This was sent to the orchestrator as
+  its own session. The runbook keeps the EVE transport until it exists.
+- A production-sized copy. The data set is small and synthetic. Timing for a
+  real `pg_dump` and for the two migrations is unknown.
+- The guarded production migrator (`runSerializedMigrations`) itself. Its
+  target allowlist only accepts registered Neon branches, and this rehearsal
+  does not impersonate one. The receipts it writes are the same as drizzle's.
+
+Rewrite TypeScript checks after these changes: `bun run typecheck --force` 3 of
+3 (`.forge/rust-rewrite/milestone-5-typecheck.log`); inventory check exit 0.
+
