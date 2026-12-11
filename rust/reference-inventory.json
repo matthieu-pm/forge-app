@@ -831,6 +831,10 @@
     {
       "path": "apps/forge/drizzle/0079_agent_auto_connection_preference.sql",
       "sha256": "42cfde24ca913cf80771322799199130a875d0c2c3163be62bc33673a21c44c1"
+    },
+    {
+      "path": "apps/forge/drizzle/0080_desktop_updater_artifacts.sql",
+      "sha256": "f4421ceeb185a6f693698274f7d42399df082fe7b88f71dcdd548c5500f8b37a"
     }
   ]
 }
