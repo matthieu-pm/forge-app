@@ -23,7 +23,26 @@ const SCHEMA_MISMATCH: StoreError = StoreError::AgentCoordinator {
 };
 
 /// Explicit operator setup. Application request handling never runs migrations.
+///
+/// The schema's foreign keys lock the referenced agent tables partway through
+/// the transaction, and live agent writes take those tables in other orders.
+/// Taking them up front without waiting keeps the migration out of any lock
+/// cycle: a busy table rolls the attempt back and the install retries.
 pub async fn install(pool: &PgPool) -> Result<()> {
+    let mut attempt: u64 = 0;
+    loop {
+        match install_once(pool).await {
+            Err(StoreError::Database(sqlx::Error::Database(e)))
+                if e.code().as_deref() == Some("55P03") && attempt < 100 =>
+            {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_millis(20 * attempt.min(10))).await;
+            }
+            result => return result,
+        }
+    }
+}
+async fn install_once(pool: &PgPool) -> Result<()> {
     let mut tx = pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(2026112801)")
         .execute(&mut *tx)
@@ -35,6 +54,9 @@ pub async fn install(pool: &PgPool) -> Result<()> {
             .await?;
     let digest = format!("{:x}", Sha256::digest(SCHEMA.as_bytes()));
     if observed.is_empty() {
+        sqlx::query("LOCK TABLE public.agent_threads, public.agent_runs, public.agent_approvals IN SHARE ROW EXCLUSIVE MODE NOWAIT")
+            .execute(&mut *tx)
+            .await?;
         sqlx::raw_sql(SCHEMA).execute(&mut *tx).await?;
         sqlx::query("INSERT INTO forge_hosted.migrations VALUES (1,$1)")
             .bind(digest)

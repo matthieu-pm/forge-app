@@ -3371,9 +3371,25 @@ Gate result: `bun run rewrite:verify` exited 1. The inventory, all reference
 fixture checks (including the new operations exporter), rustfmt, Clippy and
 TypeScript checks passed. `scripts/test-rust-postgres.py` passed 893 Rust tests
 with 1 failure: `agents_http::local_http_approval_is_canonical_and_streams_the_resolution`
-returned 500 at a load average of about 60. That route does not change on
-this branch. The whole `authentication` test binary then passed 51 of 51 on its
-own (`.forge/rust-rewrite/milestone-3b15-authentication-rerun.log`).
+returned 500 at a load average of about 60.
+
+That 500 was a real Postgres deadlock (`40P01`), not a timeout.
+`forge_store::agents::delivery::install`, the operator setup for the
+`forge_hosted` schema, adds foreign keys to `agent_threads`, `agent_runs` and
+`agent_approvals`. Each foreign key took a `SHARE ROW EXCLUSIVE` lock partway
+through the transaction. Concurrent agent writes take those tables in other
+orders, and Postgres aborted whichever side closed the cycle. In the test
+binary, the `configure_native` fixtures run that install while other tests
+write. In production, the same thing happens when `forge-hosted migrate` runs
+during live traffic, and a user request gets the 500. Repeated `agents_http`
+runs under crew load failed 3 of 6 times, always with `40P01`
+(`.forge/rust-rewrite/milestone-3b15-agents-http-before-fix.log`). Install now
+takes all three locks up front with `NOWAIT`. If any table is busy, it rolls
+back and retries with a bounded backoff, so it never waits while holding a lock
+and can't join a cycle. After the fix, 10 of 10 runs passed at load averages
+between 30 and 96 (`.forge/rust-rewrite/milestone-3b15-agents-http-after-fix.log`;
+an eighth attempt was interrupted while compiling). The integration gate on
+`691966f`, which ran without this fix on a quiet machine, passed `agents_http`.
 `scripts/test-reference-postgres.py` reported 2998 passed, 26 failed and 616
 skipped JS tests. All 26 failures were timeouts, and this branch changes no
 app or package TypeScript. Rerun with `--testTimeout=60000`, 14 of the 15
