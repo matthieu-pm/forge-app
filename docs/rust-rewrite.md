@@ -124,6 +124,7 @@ gate pass.
 | 4e1 | Desktop release, update and operator routes | Passed |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Passed for the integration gate; interactive packaged checks skipped (see 4e) |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
+| 5b | EVE conversation import | Passed |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
 Rust workspace tests, Rust formatting and Clippy. Database, browser, live-provider
@@ -4498,3 +4499,326 @@ sign-in, restart recovery, the ChatGPT plan OAuth flow, a real Codex runtime,
 notification clicks, update-dialog buttons and screenshots. They stay skips. On
 this result, 4b, 4d and 4e1 are marked Passed, and 4e is marked Passed for the
 gate with those packaged checks still listed as skipped.
+
+### Milestone 5b
+
+This milestone imports EVE-backed conversations into the native runtime, so
+that cutover phase 2 (`FORGE_RUST_AGENT_TRANSPORT=native`) does not strand
+them. Until now the native client refused every EVE cursor with "This
+conversation needs migration before using the native runtime", and the EVE
+transport refuses every `native-v1.` cursor. The import reads only the app's
+own ledger (`agent_threads`, `agent_runs`, `agent_events`, `agent_approvals`,
+`agent_attachments`). It never calls EVE.
+
+Built:
+
+- `forge-agent-runtime`:
+  - `engine::State::imported` builds a completed head from an AI SDK history,
+    with the current system instructions and the carried usage. It rejects an
+    empty history, a history not starting with a user message, a system
+    message, an empty binding field, and any assistant tool call that the next
+    tool message does not answer. It then runs the same `validate_structure`
+    check (`request::build_for`) as every native state. So an imported history
+    is a provider request that the native runtime has already accepted.
+  - `journal::Store::import_conversation` writes the conversation and one
+    completed root session in one transaction, under a per-conversation
+    advisory lock. Re-running it with the same history is `Unchanged`. It
+    replaces an existing runtime conversation only when that conversation's
+    root `initial_hash` belongs to one of this thread's recorded import
+    attempts. Anything else is `CONFLICT`, so it never overwrites native history
+    it did not write. `imported_head` and `discard_import` support parity and
+    rollback. `discard_import` deletes only a conversation whose only session
+    is the import.
+- `forge-server::eve_import`:
+  - It adds a private app schema `forge_eve_import` (versioned like
+    `forge_hosted`) with one receipt per thread. A receipt holds the EVE
+    cursor, head run, run count, native cursor, history fingerprint, every
+    attempt's fingerprint, a JSON report and the state `prepared`, `imported`
+    or `rolled-back`.
+  - `ledger` loads and classifies a thread without writing. `history`
+    materializes it. `parity` re-renders both sides independently and compares
+    them.
+- `forge-hosted eve-import <migrate|verify|plan|apply|parity|rollback>`: the
+  operator command. Flags:
+  - `--workspace`, `--thread` (repeatable), `--after <thread id>`,
+    `--batch-size 1..1000` (default 100) and `--max-batches`
+  - `--allow-diverged`, `--without-attachment-bytes`, `--skip-parity` and
+    `--confirm-environment <FORGE_ENVIRONMENT>`
+
+  It needs `DATABASE_URL` and `FORGE_ENVIRONMENT` (the existing
+  `operator::database_url` rules), plus `FORGE_RUST_RUNTIME_DATABASE_URL`.
+  `apply` and `rollback` outside `development` require
+  `--confirm-environment` equal to `FORGE_ENVIRONMENT`
+  (`ENVIRONMENT_NOT_CONFIRMED`). `apply` reads attachment bytes through the
+  app's `Storage::from_config`, so it needs the app's blob configuration
+  (`ATTACHMENT_STORAGE_UNAVAILABLE` otherwise). In development, it reads local
+  files under `FORGE_AGENT_ARTIFACT_DIRECTORY` (default
+  `.forge/agent-artifacts`, relative to the working directory).
+
+  Output is NDJSON: one line per thread (`threadId`, `workspaceId`, `class`,
+  `action`, `reason`, `runs`, `events`, `stats`, `parity`), a `batch` line with
+  `next` (the `--after` value to resume from), then a `summary` line with
+  `classes`, `actions` and `totals`. The command exits 0 when clean, 2 when any
+  thread `failed`, gave a parity `mismatch`, or had parity other than `ok`, and
+  1 with `{"code":…}` on stderr for a configuration or schema error.
+- `scripts/test-rust-postgres.py` creates `forge_rust_eve_import` from the
+  reference migrations and exports
+  `FORGE_RUST_EVE_IMPORT_TEST_DATABASE_URL`.
+- `forge-server` now depends on `forge-agent-runtime` as a normal dependency,
+  not only a dev-dependency. `Cargo.lock` is unchanged.
+
+Classification (`plan` reports it, and every other command re-checks it under
+the thread lock):
+
+| Class | Action | Meaning |
+| --- | --- | --- |
+| `importable` | `would-import` / `imported` | EVE cursor, no open work |
+| `resumable` | same | a `prepared` receipt from an interrupted apply |
+| `rolled-back` | same | imported before, then rolled back; EVE continued |
+| `already-imported` | skipped | the cursor is the receipt's native cursor |
+| `no-session`, `native`, `not-eve` | skipped | nothing to import |
+| `loop` | skipped | loop-owned thread (`loop_runs.thread_id` or a `loopRunId` selection) |
+| `managed` | skipped | pinned by native hosted delivery (`forge_hosted.threads`) |
+| `active-run` | refused | a run is created, connecting, running or reconnecting |
+| `pending-input` | refused | an approval is pending or approved-but-unconsumed, or a waiting run is not a superseded EVE question |
+| `invalid-cursor` | refused | the cursor is not a decodable EVE cursor |
+| `invalid-history` | refused | no runs, no provider/model binding, or the history cannot be materialized (`reason` names why) |
+| `diverged` | refused | imported, but the cursor no longer matches the receipt |
+
+Apply, per thread:
+
+1. Take a session advisory lock on the thread. A second operator gets `busy`
+   and changes nothing.
+2. Load and classify. Read attachment bytes, checking size and checksum.
+   Materialize, build `State::imported`, and fingerprint the result. The
+   fingerprint covers the thread, EVE cursor, head run, provider, model, usage
+   and history.
+3. Write a `prepared` receipt in a transaction. Before writing, re-check that
+   the cursor, run IDs and states, event count and open approvals are
+   unchanged (`changed` otherwise).
+4. Write the runtime conversation (idempotent, see above).
+5. In one app transaction, re-check the same facts. Then
+   `UPDATE agent_threads SET runtime_session_id = native WHERE
+   runtime_session_id = eve`, and mark the receipt `imported`. This is the
+   per-thread atomic commit. A crash before it leaves EVE in charge and a
+   `prepared` receipt. The next `apply` resumes the thread, replacing its own
+   runtime copy (`resumable`).
+6. Unless `--skip-parity` is given, run parity.
+
+The synthetic runtime run ID is the thread's last app run ID. The native
+cursor is a settled, delivery-complete cursor for that run at generation 1.
+The app's continuation checks (`certified_input_continuation`) therefore see a
+real completed run of this thread, and the next native turn is admitted as an
+ordinary continuation of a completed parent. It inherits the history and the
+usage total.
+
+History:
+
+- Each app run becomes one turn. The user message comes from `run.created`,
+  with its attachments.
+- The assistant text comes from `assistant.message`, or from the accumulated
+  `assistant.delta` when the message never finished.
+- Tool calls come from `tool.started`, `code.started`, `file.search.started`
+  and `file.patch.proposed`. Results come from `tool.completed`, `tool.failed`,
+  `code.completed`, `file.search.completed`, `file.read` and
+  `file.patch.applied`, grouped into AI SDK assistant steps.
+- Nested `execute_program` sub-calls (`programCallId`) stay inside their
+  program's result, as in 3b5v.
+- A result delivered in a later run is placed right after the step that
+  called it. This covers a question answered by the next composer message.
+- A rejected `tool.failed` becomes `execution-denied`.
+- A call with no result in the ledger gets 3b5v's interrupted outcome
+  (`error-text`: "The previous run ended before this tool's outcome could be
+  confirmed. …"). An unanswered `ask_question` call becomes `execution-denied`
+  ("The question was not answered before the conversation continued.").
+- Attachments are resolved as in 3b5v. Images and PDFs are inlined as provider
+  file parts, newest first, within 2 MiB of base64. Any other attachment
+  becomes a text placeholder that gives the name and the reason: unsupported
+  type, deleted, expired, content unavailable, integrity check failed, or size
+  budget.
+- Whole turns are kept newest first within 512 KiB of history text. When older
+  turns are dropped, the first kept user message starts with "[Earlier
+  messages in this conversation were not carried over when it moved to the
+  new agent runtime.]". A single turn over 2 MiB makes the thread
+  `invalid-history` (`turn-too-large`).
+- The native runtime then compacts as usual (100,000-token threshold) on the
+  first native turn.
+- Usage carried is the sum of `agent_runs.input_tokens` and `output_tokens`.
+  It becomes the native budget's prior usage.
+
+Not carried over, by design:
+
+- EVE's private state: its compaction summaries, reasoning items, provider
+  item IDs and continuation tokens. They are not in the app ledger. The native
+  model sees the public transcript.
+- EVE budget grants (`run.budget` approvals). The native budget starts from
+  the carried usage with no grant.
+- A child agent's internal history. Only the parent's `agent` call and its
+  result are carried.
+- Attachments that are expired, deleted, unsupported, failing their checksum,
+  or beyond the 2 MiB budget. Each one becomes a placeholder.
+- Turns beyond the 512 KiB history budget. A marker shows that older turns
+  were dropped.
+- Tool names outside `[A-Za-z0-9_-]{1,64}`, and results with no named call.
+  Providers reject both, so such threads are refused as `invalid-history`
+  (`tool-name`, `tool-result-without-call`) rather than renamed or dropped.
+- Loop-owned and hosted-managed threads are skipped. They are not
+  EVE-continued conversations.
+
+In-flight approvals and pending questions are not imported. A thread with an
+active run, a pending or approved-but-unconsumed approval, or a waiting run
+(other than a superseded EVE question) is refused. It must finish on EVE
+first: answer, approve, deny or cancel it in phase 1, then re-run `plan`.
+Superseded EVE questions are the `ask_question` waits that EVE's composer
+reply answered in a later run. They are importable, as the app already
+treats them.
+
+Parity re-reads the ledger with its own renderer, independent of the
+materializer. For each kept turn it compares:
+
+- the user text and attachment count;
+- the final assistant text;
+- the calls (ID, name, input);
+- each call's outcome (`result`, `denied` or `missing`).
+
+The other side is the stored runtime head. Parity also checks:
+
+- the cursor names the head, and the runtime conversation exists, is unmanaged
+  and has the receipt's fingerprint;
+- the phase is `Complete`;
+- the usage equals the ledger usage over the imported runs;
+- the continuation history equals the stored messages.
+
+Results:
+
+- `verified`.
+- `verified-advanced`: native turns continued after the import. The imported
+  head is still checked.
+- `mismatch`, with the first difference.
+
+Rollback:
+
+- It runs only on `imported` receipts.
+- It restores the receipt's EVE cursor and marks the receipt `rolled-back`.
+- It is refused while a run, approval or question is open. This uses the same
+  rule as import, checked again inside the transaction against the run IDs
+  and states.
+- It is refused when native turns continued the conversation, unless
+  `--allow-diverged` is given (`rolled-back-diverged`, "runtime history
+  retained"). After a diverged rollback, EVE's context does not contain the
+  native turns. They remain in the app's thread and in the ledger.
+- An unreferenced runtime copy is discarded. A later `apply` re-imports from
+  the ledger, including EVE turns added after the rollback.
+
+Tests:
+
+- `forge-server/tests/eve_import.rs` has 8 PostgreSQL tests. They use a
+  disposable app database (`forge_rust_eve_import`) and the native runtime
+  database from 3b5v's fixture, with a scripted model and an in-memory blob
+  store:
+  - `imports_rich_history_with_parity_and_continues_on_the_native_runtime`.
+    One thread with 6 runs:
+    - a tool call with a JSON result;
+    - an approved call and a denied call;
+    - a superseded `ask_question` answered in the next run;
+    - a child-agent (`agent`) call, and an `execute_program` whose result
+      carries nested sub-calls (`programCallId`, left inside the result);
+    - a failed run with an unresolved call, and a cancelled run with partial
+      text;
+    - PNG (inlined), expired PDF and text attachments.
+
+    It checks the exact stored messages, stats (8 calls, 1 unresolved, 1
+    denied, 1 inlined and 2 placeholder attachments) and usage (720/180).
+    Re-applying changes nothing. A native turn is then accepted with the whole
+    history in the model prompt, parity reports `verified-advanced`, and
+    rollback is refused and then `rolled-back-diverged`.
+  - `refuses_in_flight_threads_and_skips_threads_without_eve_history`. Eleven
+    threads cover every refused class plus the `no-session`, `native`,
+    `not-eve`, `loop` and `managed` skips, including an approved grant on an
+    older run. No thread is written. The other tests cover `resumable`,
+    `rolled-back`, `already-imported` and `diverged`.
+  - `resumes_after_crashes_and_serializes_concurrent_operators`:
+    - a `prepared` receipt with no runtime copy resumes;
+    - a stale runtime copy from a recorded attempt is replaced;
+    - a foreign runtime conversation is never replaced, and its thread stays
+      on EVE as `failed`;
+    - two concurrent `apply` calls import each thread once.
+  - `rollback_restores_eve_and_reimport_replaces_the_runtime_copy`. A running
+    native run blocks rollback, and so does a waiting approval. Rollback
+    discards the runtime copy. EVE then continues, re-import picks up the new
+    turn, and the next native prompt has both.
+  - `parity_detects_runtime_tampering_and_cursor_drift`.
+  - `very_long_histories_are_bounded_and_compact_on_the_next_native_turn`. A
+    300-turn history keeps fewer than 100 turns and carries the marker. The
+    next native turn sends a compaction request before answering.
+  - `reference_eve_event_corpus_materializes_or_is_rejected_explicitly`. All
+    460 valid EVE normalizer cases from `rust/reference-fixtures.json` were
+    replayed as one-run ledgers:
+    - 428 materialize and pass `State::imported`.
+    - 16 are refused for `tool-name` (dotted fixture tool names such as
+      `teams.get`).
+    - 16 are refused for `tool-result-without-call` (result fragments with no
+      start event and no name).
+  - `operator_command_needs_explicit_databases_and_confirmed_writes`. It drives
+    the real `forge-hosted` binary through `INVALID_CONFIGURATION`, `plan`
+    NDJSON, `ENVIRONMENT_NOT_CONFIRMED` on staging,
+    `ATTACHMENT_STORAGE_UNAVAILABLE`, `apply`, `parity` and `rollback`.
+- `forge-agent-runtime/tests/import.rs` has 2 tests of `State::imported`:
+  binding-checked restore, and rejection of invalid histories, including an
+  unanswered tool call and a text file part.
+
+Log: `.forge/rust-rewrite/milestone-5b-eve-import-tests.log` (10 passed,
+exit 0).
+
+Nothing here ran against production or staging. Every database was a
+disposable loopback cluster from `scripts/test-rust-postgres.py`.
+
+Phase 2 runbook requirements. The EVE transport refuses native cursors, and
+the native transport refuses EVE cursors. A thread is therefore usable only on
+the transport that matches its cursor. Run the import in a short window with
+agent starts paused.
+
+1. Before the window: `forge-hosted eve-import migrate`, then `plan` over all
+   workspaces. Keep the summary. Require:
+   - `classes` has no `active-run`, `pending-input`, `invalid-cursor`,
+     `invalid-history` or `diverged`, or each such thread is on a list the
+     operator explicitly accepts;
+   - `actions.failed` is 0.
+
+   Finish open approvals and questions on EVE, then re-plan.
+2. In the window: switch `FORGE_RUST_AGENT_TRANSPORT` to `native`, then run
+   `apply --confirm-environment <env>` with parity on (no `--skip-parity`).
+   Require exit 0, `actions.failed` 0, `actions.changed` 0 after a rerun, and
+   every `imported` line with `"parity":"ok"`.
+3. Run `parity` over all workspaces. Require exit 0, `actions.mismatch` 0, and
+   `verified` plus `verified-advanced` equal to the number of `imported`
+   receipts. Run `plan` again. Require `importable`, `resumable` and
+   `rolled-back` to be 0, which catches threads that EVE created during the
+   window.
+4. Keep the three summaries with the cutover record.
+
+Reversal: switch `FORGE_RUST_AGENT_TRANSPORT` back to `eve`, then run
+`rollback --confirm-environment <env>`. Require exit 0 and no `refused`
+threads; finish any open native approval first. Use `--allow-diverged` only
+after accepting that native turns since the switch stay out of EVE's context.
+A later `apply` re-imports from the ledger.
+
+Gate: `bun run rewrite:verify` on `02addfe` plus this section exited 0 in
+about 7 minutes. It ran with `LC_ALL=en_US.UTF-8`, Python 3.12 and rustup's
+cargo 1.99.1, at a 1-minute load average of 6.7 at the start. All 37
+source-fixture checks, rustfmt, Clippy and the three TypeScript checks passed.
+The Rust workspace passed 1,037 tests with 0 failed and 0 ignored: gate 2's
+1,027 plus the 10 above. JS: 3,096 app tests passed and 607 were skipped, plus
+4 more app tests, 28 loop scheduler tests and 37 agent runtime tests. The
+skipped tests are the existing environment-gated suites in 31 files. The SPA
+build passed. Log: `.forge/rust-rewrite/milestone-5b-gate.log` (exit 0).
+
+An earlier run exited 1 only because this worktree had no `node_modules`
+(`tsc` and `vite` not found). Its Rust step had already passed all 1,037 tests.
+`bun install --frozen-lockfile` fixed it, with no lockfile change. Log:
+`.forge/rust-rewrite/milestone-5b-gate-no-node-modules.log`.
+
+Not run: the import against a copy of production or staging data. Phase 2's
+rehearsal must run `plan` on such a copy first. It must also check the class
+counts, the `invalid-history` reasons, and the `attachmentsOmitted` and
+`omittedTurns` totals before cutover.

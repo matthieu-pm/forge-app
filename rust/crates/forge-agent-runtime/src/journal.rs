@@ -17,6 +17,8 @@ use std::time::Duration;
 use uuid::Uuid;
 
 mod conversation;
+mod import;
+pub use import::{ImportOutcome, ImportedConversation, ImportedHead};
 mod queue;
 mod response;
 pub use response::{InputReceipt, ResponseProof};
@@ -175,6 +177,9 @@ fn until(now: DateTime<Utc>, deadline: DateTime<Utc>, ttl_ms: i64) -> DateTime<U
     (now + ChronoDuration::milliseconds(ttl_ms)).min(deadline)
 }
 impl Store {
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
