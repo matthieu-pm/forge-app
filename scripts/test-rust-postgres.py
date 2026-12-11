@@ -124,7 +124,7 @@ def main():
             # rollover scan every workspace; keep them off the shared queue.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_post_baseline"], check=True, capture_output=True)
             post_baseline_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_post_baseline"
-            post_baseline_setup = run_sql(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", post_baseline_connection], "\n".join(statements))
+            post_baseline_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", post_baseline_connection], input="\n".join(statements), text=True, capture_output=True)
             if post_baseline_setup.returncode:
                 print(post_baseline_setup.stderr, file=sys.stderr)
                 return post_baseline_setup.returncode
