@@ -16,6 +16,20 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
+_run = subprocess.run
+
+
+def _run_with_file_input(*args, input=None, **kwargs):
+    """Feed psql input from a file; piping megabytes of SQL can deadlock under load."""
+    if input is None:
+        return _run(*args, **kwargs)
+    with tempfile.TemporaryFile("w+") as source:
+        source.write(input)
+        source.seek(0)
+        return _run(*args, stdin=source, **kwargs)
+
+
+subprocess.run = _run_with_file_input
 
 
 def main():
@@ -90,6 +104,14 @@ def main():
             if loops_setup.returncode:
                 print(loops_setup.stderr, file=sys.stderr)
                 return loops_setup.returncode
+            # Operations diagnostics scan job health and the migration journal
+            # globally, and need a Neon-style branch identity on every session.
+            subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_operations"], check=True, capture_output=True)
+            operations_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_operations"
+            operations_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", operations_connection], input="\n".join(statements) + "\nALTER DATABASE forge_rust_operations SET neon.branch_id = 'br-operations-fixture';\n", text=True, capture_output=True)
+            if operations_setup.returncode:
+                print(operations_setup.stderr, file=sys.stderr)
+                return operations_setup.returncode
             # The native runtime owns a private schema and explicit installer.
             # Global call synchronization and summaries own an isolated queue.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_calls"], check=True, capture_output=True)
@@ -150,6 +172,7 @@ def main():
             environment["FORGE_RUST_HEALTH_TEST_DATABASE_URL"] = health_connection
             environment["FORGE_RUST_LOOPS_TEST_DATABASE_URL"] = loops_connection
             environment["FORGE_RUST_CALLS_TEST_DATABASE_URL"] = calls_connection
+            environment["FORGE_RUST_OPERATIONS_TEST_DATABASE_URL"] = operations_connection
             environment["FORGE_RUST_POST_BASELINE_TEST_DATABASE_URL"] = post_baseline_connection
             environment["FORGE_RUST_DESKTOP_RELEASES_TEST_DATABASE_URL"] = desktop_releases_connection
             return subprocess.run(["cargo", "test", "--workspace", "--locked", "--no-fail-fast"], cwd=ROOT, env=environment).returncode

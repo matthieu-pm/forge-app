@@ -1,6 +1,14 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
 import { loopCommandSchema } from "./loop-contract"
+import {
+  serverCall,
+  inBand,
+  isServerCallError,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
 const binding = z.object({
   workspaceId: z.string().min(1),
@@ -23,13 +31,17 @@ async function actor(data: z.infer<typeof binding>) {
     throw Error("The active session changed. Reload before continuing.")
   return current
 }
-export const loadTeamLoops = createServerFn({ method: "GET" })
+const loadTeamLoopsOnStart = createServerFn({ method: "GET" })
   .validator(binding)
   .handler(async ({ data }) => {
     const { readLoops } = await import("@/application/loops/loops.server")
     return JSON.stringify(await readLoops(await actor(data), data.teamId))
   })
-export const persistTeamLoop = createServerFn({ method: "POST" })
+export const loadTeamLoops = serverCall(
+  loadTeamLoopsOnStart,
+  loadTeamLoopsOnRust
+)
+const persistTeamLoopOnStart = createServerFn({ method: "POST" })
   .validator(
     binding.extend({ commandKey: z.uuid(), command: loopCommandSchema })
   )
@@ -55,3 +67,39 @@ export const persistTeamLoop = createServerFn({ method: "POST" })
       throw error
     }
   })
+export const persistTeamLoop = serverCall(
+  persistTeamLoopOnStart,
+  persistTeamLoopOnRust
+)
+
+async function loadTeamLoopsOnRust({
+  data,
+}: {
+  data: CallData<typeof loadTeamLoopsOnStart>
+}): Promise<CallResult<typeof loadTeamLoopsOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/loops/read", { body: data })
+  )
+}
+
+async function persistTeamLoopOnRust({
+  data,
+}: {
+  data: CallData<typeof persistTeamLoopOnStart>
+}): Promise<CallResult<typeof persistTeamLoopOnStart>> {
+  // Policy, validation and access refusals come back in-band, as before.
+  return JSON.stringify(
+    await inBand(
+      rustRequest("POST", "/api/workspace/loops", { body: data }),
+      (error) => {
+        if (
+          !isServerCallError(error, {
+            code: ["INVALID_LOOP", "INVALID_BODY", "FORBIDDEN"],
+          })
+        )
+          throw error
+        return { status: "rejected", message: error.detail }
+      }
+    )
+  )
+}

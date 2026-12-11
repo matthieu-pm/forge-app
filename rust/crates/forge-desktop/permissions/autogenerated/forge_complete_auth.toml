@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forge-complete-auth"
+description = "Enables the forge_complete_auth command without any pre-configured scope."
+commands.allow = ["forge_complete_auth"]
+
+[[permission]]
+identifier = "deny-forge-complete-auth"
+description = "Denies the forge_complete_auth command without any pre-configured scope."
+commands.deny = ["forge_complete_auth"]

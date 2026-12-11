@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
 import { z } from "zod"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadPersonDirectory = createServerFn({ method: "GET" })
+const loadPersonDirectoryOnStart = createServerFn({ method: "GET" })
   .validator(
     z.object({ workspaceId: z.string(), sessionId: z.string() }).strict()
   )
@@ -21,3 +27,17 @@ export const loadPersonDirectory = createServerFn({ method: "GET" })
       data
     )
   })
+export const loadPersonDirectory = serverCall(
+  loadPersonDirectoryOnStart,
+  loadPersonDirectoryOnRust
+)
+
+async function loadPersonDirectoryOnRust({
+  data,
+}: {
+  data: CallData<typeof loadPersonDirectoryOnStart>
+}): Promise<CallResult<typeof loadPersonDirectoryOnStart>> {
+  return rustRequest("POST", "/api/workspace/people", {
+    body: { workspaceId: data.workspaceId, sessionId: data.sessionId },
+  })
+}

@@ -127,6 +127,38 @@ impl Storage {
     pub fn is_local(&self) -> bool {
         matches!(&*self.backend, Backend::Local(_))
     }
+    /// A bounded metadata read: tests credentials and the network without
+    /// creating an object or disclosing names. Local storage has no remote.
+    pub async fn probe(&self) -> Result<(), UploadError> {
+        let Backend::Private {
+            client,
+            token,
+            store,
+            api,
+            ..
+        } = &*self.backend
+        else {
+            return Ok(());
+        };
+        let mut url = api.clone();
+        url.query_pairs_mut()
+            .append_pair("limit", "1")
+            .append_pair("prefix", "forge/operations-health/");
+        let response = client
+            .get(url)
+            .bearer_auth(token)
+            .header("x-api-version", "13")
+            .header("x-vercel-blob-store-id", store)
+            .timeout(Duration::from_secs(4))
+            .send()
+            .await
+            .map_err(|_| UploadError::Transport)?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            Err(UploadError::Transport)
+        }
+    }
     fn reference(reference: &str) -> Result<(), UploadError> {
         if files::reference(reference) {
             Ok(())

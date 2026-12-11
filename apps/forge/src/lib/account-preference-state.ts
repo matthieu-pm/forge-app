@@ -6,8 +6,14 @@ import type {
   PreferenceSaveResult,
 } from "./account-preference-contract"
 import { ApplicationAccessError } from "@/application/authorization"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadStartedAssignmentAvailability = createServerFn({
+const loadStartedAssignmentAvailabilityOnStart = createServerFn({
   method: "GET",
 }).handler(async () => {
   const [
@@ -23,8 +29,12 @@ export const loadStartedAssignmentAvailability = createServerFn({
   await requireSessionActor(getRequest())
   return startedAssignmentEnabled()
 })
+export const loadStartedAssignmentAvailability = serverCall(
+  loadStartedAssignmentAvailabilityOnStart,
+  loadStartedAssignmentAvailabilityOnRust
+)
 
-export const loadAccountPreferences = createServerFn({ method: "GET" })
+const loadAccountPreferencesOnStart = createServerFn({ method: "GET" })
   .validator(
     z
       .object({ scope: z.enum(["account", "workspace"]).optional() })
@@ -53,7 +63,11 @@ export const loadAccountPreferences = createServerFn({ method: "GET" })
       ),
     }
   })
-export const saveAccountPreferences = createServerFn({ method: "POST" })
+export const loadAccountPreferences = serverCall(
+  loadAccountPreferencesOnStart,
+  loadAccountPreferencesOnRust
+)
+const saveAccountPreferencesOnStart = createServerFn({ method: "POST" })
   .validator(accountPreferenceCommandSchema)
   .handler(async ({ data }): Promise<PreferenceSaveResult> => {
     const [
@@ -92,3 +106,29 @@ export const saveAccountPreferences = createServerFn({ method: "POST" })
     }
     return service.patchAccountPreferences(actor, data)
   })
+export const saveAccountPreferences = serverCall(
+  saveAccountPreferencesOnStart,
+  saveAccountPreferencesOnRust
+)
+
+async function loadStartedAssignmentAvailabilityOnRust(): Promise<
+  CallResult<typeof loadStartedAssignmentAvailabilityOnStart>
+> {
+  return rustRequest("GET", "/api/workspace/preferences/started-assignment")
+}
+
+async function loadAccountPreferencesOnRust(options?: {
+  data?: CallData<typeof loadAccountPreferencesOnStart>
+}): Promise<CallResult<typeof loadAccountPreferencesOnStart>> {
+  return rustRequest("GET", "/api/workspace/preferences", {
+    query: { scope: options?.data?.scope },
+  })
+}
+
+async function saveAccountPreferencesOnRust({
+  data,
+}: {
+  data: CallData<typeof saveAccountPreferencesOnStart>
+}): Promise<CallResult<typeof saveAccountPreferencesOnStart>> {
+  return rustRequest("POST", "/api/workspace/preferences", { body: data })
+}

@@ -15,6 +15,8 @@ pub use history::history;
 pub use query::query;
 mod edit;
 mod fields;
+mod files;
+pub use files::{detail, files};
 mod import;
 pub(crate) use import::{import_issue, import_project_snapshot};
 pub(crate) async fn bind_import_files(

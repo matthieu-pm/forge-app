@@ -1,6 +1,11 @@
 import { createServerFn } from "@tanstack/react-start"
+import {
+  serverCall,
+  rustRequest,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadFeatureAvailability = createServerFn({
+const loadFeatureAvailabilityOnStart = createServerFn({
   method: "GET",
 }).handler(async () => {
   const [
@@ -24,3 +29,13 @@ export const loadFeatureAvailability = createServerFn({
     features: featureSnapshot(actor),
   }
 })
+export const loadFeatureAvailability = serverCall(
+  loadFeatureAvailabilityOnStart,
+  loadFeatureAvailabilityOnRust
+)
+
+async function loadFeatureAvailabilityOnRust(): Promise<
+  CallResult<typeof loadFeatureAvailabilityOnStart>
+> {
+  return rustRequest("GET", "/api/workspace/features")
+}

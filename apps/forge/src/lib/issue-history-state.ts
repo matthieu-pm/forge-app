@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
 import { browserIssueHistoryQuerySchema } from "./issue-history-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadIssueHistory = createServerFn({ method: "GET" })
+const loadIssueHistoryOnStart = createServerFn({ method: "GET" })
   .validator(browserIssueHistoryQuerySchema)
   .handler(async ({ data }) => {
     const [{ getRequest, setResponseHeader }, { requireSessionActor }] =
@@ -21,3 +27,15 @@ export const loadIssueHistory = createServerFn({ method: "GET" })
       await import("@/application/issues/issue-history.server")
     return queryIssueHistory(actor, data.query)
   })
+export const loadIssueHistory = serverCall(
+  loadIssueHistoryOnStart,
+  loadIssueHistoryOnRust
+)
+
+async function loadIssueHistoryOnRust({
+  data,
+}: {
+  data: CallData<typeof loadIssueHistoryOnStart>
+}): Promise<CallResult<typeof loadIssueHistoryOnStart>> {
+  return rustRequest("POST", "/api/workspace/issues/history", { body: data })
+}

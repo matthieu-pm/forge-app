@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
 import { sharedInboxQuerySchema } from "./shared-inbox-contract"
+import {
+  serverCall,
+  rustCommand,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadSharedInbox = createServerFn({ method: "GET" })
+const loadSharedInboxOnStart = createServerFn({ method: "GET" })
   .validator(sharedInboxQuerySchema)
   .handler(async ({ data }) => {
     const [
@@ -23,3 +29,15 @@ export const loadSharedInbox = createServerFn({ method: "GET" })
       throw new Error("The active session changed. Reload your inbox.")
     return queryInbox(actor, data.cursor)
   })
+export const loadSharedInbox = serverCall(
+  loadSharedInboxOnStart,
+  loadSharedInboxOnRust
+)
+
+async function loadSharedInboxOnRust({
+  data,
+}: {
+  data: CallData<typeof loadSharedInboxOnStart>
+}): Promise<CallResult<typeof loadSharedInboxOnStart>> {
+  return rustCommand("/api/workspace/inbox", data)
+}

@@ -9,7 +9,7 @@
     {
       "area": "apps/forge/electron",
       "sourceFiles": 23,
-      "testFiles": 14
+      "testFiles": 15
     },
     {
       "area": "apps/forge/electron.preload.vite.config.ts",
@@ -298,8 +298,8 @@
     },
     {
       "area": "apps/forge/src/lib",
-      "sourceFiles": 222,
-      "testFiles": 110
+      "sourceFiles": 224,
+      "testFiles": 113
     },
     {
       "area": "apps/forge/src/router.test.ts",

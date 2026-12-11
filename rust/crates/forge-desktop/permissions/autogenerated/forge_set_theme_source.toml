@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forge-set-theme-source"
+description = "Enables the forge_set_theme_source command without any pre-configured scope."
+commands.allow = ["forge_set_theme_source"]
+
+[[permission]]
+identifier = "deny-forge-set-theme-source"
+description = "Denies the forge_set_theme_source command without any pre-configured scope."
+commands.deny = ["forge_set_theme_source"]

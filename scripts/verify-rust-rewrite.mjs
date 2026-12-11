@@ -20,6 +20,7 @@ const checks = [
   ["bun", ["scripts/rust-search-reference.mjs", "--check"]],
   ["bun", ["scripts/rust-invitation-reference.mjs", "--check"]],
   ["bun", ["scripts/rust-workflow-health-reference.mjs", "--check"]],
+  ["bun", ["scripts/rust-operations-reference.mjs", "--check"]],
   ["bun", ["scripts/rust-template-reference.mjs", "--check"]],
   ["bun", ["scripts/rust-template-application-reference.mjs", "--check"]],
   ["bun", ["scripts/rust-loop-reference.mjs", "--check"]],

@@ -21,6 +21,11 @@ import {
   DesktopAgentClient,
 } from "@/lib/agent-client/desktop-agent-client"
 import { HttpAgentClient } from "@/lib/agent-client/http-agent-client"
+import {
+  latestRunEventType,
+  nextRunSettlement,
+  runDeliverySettled,
+} from "@/lib/agent-client/run-settlement"
 import { getForgeHost } from "@/host/forge-host"
 import {
   AGENT_REASONING_EFFORTS,
@@ -91,13 +96,7 @@ const RECOVERABLE_RUN_STATES = new Set([
   "running",
   "reconnecting",
 ])
-const SETTLED_RUN_EVENTS = new Set([
-  "approval.requested",
-  "run.waiting",
-  "run.cancelled",
-  "run.failed",
-  "run.completed",
-])
+const RUN_STATE_CHECK_IDLE_POLLS = 20
 
 type ComposerState = {
   drafts: Record<string, string>
@@ -527,14 +526,10 @@ export function AgentProvider({
               .filter((event) => event.runId === latestRunId)
               .map((event) => event.sequence)
           )
-          let settled = replayed.some(
-            (event) =>
-              event.runId === latestRunId && SETTLED_RUN_EVENTS.has(event.type)
-          )
-          let lastType = replayed
-            .filter((event) => event.runId === latestRunId)
-            .at(-1)?.type
+          let settled = runDeliverySettled(replayed, latestRunId)
+          let lastType = latestRunEventType(replayed, latestRunId)
           let failures = 0
+          let idlePolls = 0
           while (
             !settled &&
             recoveryControllersRef.current.get(thread.id) === controller
@@ -554,12 +549,38 @@ export function AgentProvider({
               return
             }
             try {
-              const events = await client.replayRun(latestRunId, sequence)
+              const events = (
+                await client.replayRun(latestRunId, sequence)
+              ).sort((left, right) => left.sequence - right.sequence)
               failures = 0
               for (const event of events) {
-                sequence = Math.max(sequence, event.sequence)
-                settled ||= SETTLED_RUN_EVENTS.has(event.type)
+                if (event.sequence <= sequence) continue
+                sequence = event.sequence
+                settled = nextRunSettlement(settled, event.type)
                 lastType = event.type
+              }
+              idlePolls = events.length > 0 ? 0 : idlePolls + 1
+              // A legacy delivery can settle on a reused terminal receipt that
+              // precedes it, so confirm a quiet run against its stored state.
+              if (!settled && idlePolls >= RUN_STATE_CHECK_IDLE_POLLS) {
+                idlePolls = 0
+                const stored = (await client.listThreads()).find(
+                  (candidate) => candidate.id === thread.id
+                )
+                if (
+                  stored?.lastRunState &&
+                  !RECOVERABLE_RUN_STATES.has(stored.lastRunState)
+                ) {
+                  settled = true
+                  lastType =
+                    stored.lastRunState === "completed"
+                      ? "run.completed"
+                      : stored.lastRunState === "cancelled"
+                        ? "run.cancelled"
+                        : stored.lastRunState === "failed"
+                          ? "run.failed"
+                          : "run.waiting"
+                }
               }
               if (events.length > 0) {
                 setEventsByThread((current) => {

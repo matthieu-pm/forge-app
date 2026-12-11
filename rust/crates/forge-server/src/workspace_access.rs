@@ -236,7 +236,7 @@ pub(crate) async fn invite(
         )
     })?;
     Ok(Json(
-        json!({"ok":true,"invitation":{"id":invitation.id,"email":invitation.email,"role":invitation.role,"url":url},"delivery":"sent-synchronously"}),
+        json!({"ok":true,"invitation":{"id":invitation.id,"email":invitation.email,"role":invitation.role,"url":url},"delivery":{"state":"sent-synchronously"}}),
     ))
 }
 #[derive(Deserialize)]

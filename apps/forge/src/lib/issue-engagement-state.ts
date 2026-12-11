@@ -1,7 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
 import { browserIssueEngagementSchema } from "./issue-engagement-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const persistIssueEngagement = createServerFn({ method: "POST" })
+const persistIssueEngagementOnStart = createServerFn({ method: "POST" })
   .validator(browserIssueEngagementSchema)
   .handler(async ({ data }) => {
     const [
@@ -25,3 +31,19 @@ export const persistIssueEngagement = createServerFn({ method: "POST" })
       )
     return JSON.stringify(await commandIssueEngagement(actor, data.command))
   })
+export const persistIssueEngagement = serverCall(
+  persistIssueEngagementOnStart,
+  persistIssueEngagementOnRust
+)
+
+async function persistIssueEngagementOnRust({
+  data,
+}: {
+  data: CallData<typeof persistIssueEngagementOnStart>
+}): Promise<CallResult<typeof persistIssueEngagementOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/issues/engagement", {
+      body: data,
+    })
+  )
+}

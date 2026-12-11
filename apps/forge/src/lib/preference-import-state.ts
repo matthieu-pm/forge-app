@@ -4,6 +4,12 @@ import {
   preferenceImportPlanSchema,
   preferenceImportRequestSchema,
 } from "./preference-import-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
 async function boundary() {
   const [{ getRequest, setResponseHeader }, { requireSessionActor }, service] =
@@ -15,21 +21,63 @@ async function boundary() {
   setResponseHeader("Cache-Control", "private, no-store")
   return { actor: await requireSessionActor(getRequest()), service }
 }
-export const loadPreferenceImports = createServerFn({ method: "GET" })
+const loadPreferenceImportsOnStart = createServerFn({ method: "GET" })
   .validator(preferenceImportIdentitySchema)
   .handler(async ({ data }) => {
     const { actor, service } = await boundary()
     return service.loadPreferenceImports(actor, data)
   })
-export const preparePreferenceImport = createServerFn({ method: "POST" })
+export const loadPreferenceImports = serverCall(
+  loadPreferenceImportsOnStart,
+  loadPreferenceImportsOnRust
+)
+const preparePreferenceImportOnStart = createServerFn({ method: "POST" })
   .validator(preferenceImportPlanSchema)
   .handler(async ({ data }) => {
     const { actor, service } = await boundary()
     return service.preparePreferenceImport(actor, data)
   })
-export const applyPreferenceImportField = createServerFn({ method: "POST" })
+export const preparePreferenceImport = serverCall(
+  preparePreferenceImportOnStart,
+  preparePreferenceImportOnRust
+)
+const applyPreferenceImportFieldOnStart = createServerFn({ method: "POST" })
   .validator(preferenceImportRequestSchema)
   .handler(async ({ data }) => {
     const { actor, service } = await boundary()
     return service.applyPreferenceImportField(actor, data)
   })
+export const applyPreferenceImportField = serverCall(
+  applyPreferenceImportFieldOnStart,
+  applyPreferenceImportFieldOnRust
+)
+
+async function loadPreferenceImportsOnRust({
+  data,
+}: {
+  data: CallData<typeof loadPreferenceImportsOnStart>
+}): Promise<CallResult<typeof loadPreferenceImportsOnStart>> {
+  return rustRequest("POST", "/api/workspace/preference-imports", {
+    body: data,
+  })
+}
+
+async function preparePreferenceImportOnRust({
+  data,
+}: {
+  data: CallData<typeof preparePreferenceImportOnStart>
+}): Promise<CallResult<typeof preparePreferenceImportOnStart>> {
+  return rustRequest("POST", "/api/workspace/preference-imports/prepare", {
+    body: data,
+  })
+}
+
+async function applyPreferenceImportFieldOnRust({
+  data,
+}: {
+  data: CallData<typeof applyPreferenceImportFieldOnStart>
+}): Promise<CallResult<typeof applyPreferenceImportFieldOnStart>> {
+  return rustRequest("POST", "/api/workspace/preference-imports/apply", {
+    body: data,
+  })
+}

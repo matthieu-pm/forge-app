@@ -115,10 +115,11 @@ gate pass.
 | 3b13a3 | Active delivery queue, authority handoff and recovery | Passed |
 | 3b13b | Native child-agent execution, shared sandbox, usage and recovery | In progress |
 | 3b14 | Post-baseline main features: outbox delivery, shared inbox, recurring generation, cycle close | Implemented; gate exit 1 under load, awaiting integration gate |
+| 3b15 | Operations monitor, alert receipts, internal diagnostics and telemetry transport | Implemented; gate exit 1 (load timeouts) |
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Pending |
-| 4a | Existing React server-call adapters and missing Rust feature contracts | Pending |
+| 4a | Existing React server-call adapters and missing Rust feature contracts | Implemented; Rust, Clippy and typecheck passed; reference suites not green under load (see 4a) |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
-| 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Pending |
+| 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Implemented; clean gate pending a quiet machine |
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Pending |
 | 4e1 | Desktop release, update and operator routes | Implemented; full gate pending integration run |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Pending |
@@ -3228,6 +3229,94 @@ runtime. Cleanup targets the provider session that accepted the files. When a
 replacement session restores a snapshot, it checks and removes abandoned
 runtime directories before making the workspace available.
 
+A review of the commit against the installed EVE runtime found no gaps. Only the
+root agent receives `agent`, and only a child with a nonempty output schema
+receives `final_output`. Each sibling receives an equal share of the remaining
+session tokens, rounded down. A child that finishes without a valid structured
+result returns the owning runtime's schema failure message. The new tests
+cover concurrent siblings, call-order results, child questions and
+approvals, budget extension and refusal, acknowledgement loss, usage deltas,
+shared sandbox commands and abandoned staging cleanup. The 39 source
+comparisons for the tool input and structured output pass.
+
+The first two gate attempts did not reach the test suites. The shell had no
+locale, so Postgres 17 refused to start, and the Rust runner then deadlocked
+on a psql pipe under the system Python 3.9. Later attempts set `LC_ALL` and used
+Python 3.12. Neither change touches the repository. The local logs are
+`.forge/rust-rewrite/milestone-3b13b-locale.log` and
+`.forge/rust-rewrite/milestone-3b13b-pipe.log`.
+
+The third attempt passed all source fixtures, formatting, Clippy, 822 Rust
+tests and all three TypeScript checks. Its reference stage could not start
+because another session was holding the fixed fixture ports. The local log is
+`.forge/rust-rewrite/milestone-3b13b.log` (exit 1). A standalone reference rerun
+passed 2,996 tests and skipped 607. Thirteen tests in four unchanged React UI
+files hit their 5-second Vitest timeout while the 10-core machine had a load
+average above 45 from other sessions' builds. Every failure was a timeout, and
+the deadlines are unchanged. The local log is
+`.forge/rust-rewrite/milestone-3b13b-reference-load.log` (exit 1).
+
+### Milestone 3b
+
+The 3b scope is complete against the baseline reference. This closing review
+compared every 3b sub-milestone (3b1 to 3b13b) with the reference server and
+with `rust/reference-inventory.json`. No in-scope behavior was left unported,
+so this closing step changes no code. Its gate is the 3b13b gate above, run on
+the same commit.
+
+- Routes: every reference API route in the 3b scope has a Rust handler. These
+  are `/api/agent/$`, `/api/billing/polar/webhook`, `/api/calls/oauth/callback`,
+  `/api/loops/webhooks/$loopId`, `/api/internal/issue-retention`,
+  `/api/internal/loops` and `/api/internal/sla-jobs`. Each agent resource in the
+  reference handler has a Rust branch with the same method: threads, thread
+  events and preferences, runs, run events and cancellation, approvals, local
+  runs, local ingest, local tool calls, artifacts, models, connections and
+  diagnostics. The attachment upload route returns the same 410
+  `DIRECT_UPLOAD_REQUIRED` response.
+- Jobs and retention: the native operators cover durable jobs and workflow
+  retention (`forge-jobs`), agent retention and product retention with expired
+  desktop drafts (`forge-retention`), issue retention, SLA breach jobs, invitation delivery
+  (`forge-invitations`), workflow health (`forge-health`), call sync
+  (`forge-calls`) and loop dispatch (`forge-loops`). Each writes the same
+  `operational_job_health` heartbeats as the reference scripts:
+  `agent.retention`, `product.retention`, `issues.retention`,
+  `workflow.health` and `calls.sync`. The Cloudflare loop trigger keeps calling
+  the same HTTP contracts, so it needs no port.
+- Outbox: at the baseline the reference only writes `command_outbox_events`
+  inside command transactions, and issue history reads them back. The Rust
+  command paths write the same rows atomically. Outbox delivery is post-baseline
+  work (FOR-33) that another session owns.
+- Agent execution: the reference agent application area (43 modules) and the
+  EVE runtime behavior used by Forge map to 3b5a to 3b5ag and 3b13a1 to 3b13b.
+  Feature flags, model routing, model connections, the run-scoped proxy,
+  approvals, attachments, artifacts, local runs, hosted and managed native runs,
+  questions, queued input and child agents are all covered.
+- Billing and calls: 3b11a to 3b11c and 3b12a to 3b12g cover the reference
+  billing (42 modules) and calls areas, including the Polar webhook and meeting
+  provider OAuth.
+
+Remaining work outside 3b:
+
+- Operations and observability have no milestone. Unported reference pieces:
+  the FOR-24 operations monitor and its alert delivery receipts
+  (`/api/internal/operations-monitor`), the operations acceptance check
+  (`/api/internal/operations-check`), `/api/internal/observability-check`,
+  `/api/internal/storage`, `/api/internal/environment`,
+  `/api/internal/recovery-key-export` and
+  `/api/internal/database-release-rehearsal`. Also unported: the runtime's
+  health, environment, operations-inbox and observability channels, the
+  `packages/telemetry` event transport, and the offline `objectives:check` and
+  `agent:policy:check` evidence tools. The heartbeat writers this monitor reads
+  already exist in Rust. This is reported to the orchestrator as its own
+  session.
+- Desktop release routes (`/api/internal/desktop/releases*`,
+  `/api/desktop/updates/darwin/$arch`) belong to 4e.
+- Server functions behind the retained React UI belong to 4a.
+- Migrating existing EVE conversations into the native journal belongs to the
+  cutover work in milestone 5. The reference never deletes EVE agent sessions,
+  so the native journal keeps the same no-deletion behavior. Sandbox snapshots
+  expire through the provider's snapshot retention settings.
+
 ### Milestone 3b14 implementation
 
 This milestone merges `main` from baseline `ac2f7eb` and ports its server
@@ -3335,6 +3424,301 @@ The milestone has no clean gate run yet. At the orchestrator's request, a
 single integration gate will run on a quiet machine instead of further
 per-session reruns.
 
+### Milestone 3b15
+
+This milestone ports operations and observability to Rust. It also merges the
+3b14 branch (PR 72) and adds the outbox alert dispatch that 3b14 left out.
+
+Built:
+
+- `forge_core::operations`: the telemetry event contract and transport, service
+  configuration validation, the operator check, monitor policy evaluation,
+  readiness, the release-rehearsal plan, objectives and agent policy. Every
+  event name keeps the source `forge.` prefix.
+- `forge_store::operations::MonitorStore`: `operational_metric_health` and
+  `operational_alert_deliveries`. One SQL receipt per alert key makes delivery
+  idempotent: a failed send stays retryable, a delivered alert is not
+  sent again.
+- `/api/internal/operations-monitor`, `operations-check`, `observability-check`,
+  `storage`, `environment`, `recovery-key-export` and
+  `database-release-rehearsal`, with the source methods, authentication and
+  response shapes.
+- Agent-runtime channels: `/health/live`, `/health/ready`,
+  `/internal/environment`, `/internal/operations-inbox` and
+  `/internal/observability-check`.
+- `forge-objectives` and `forge-agent-policy` binaries for the offline
+  `objectives:check` and `agent:policy:check` tools. Their stdout, stderr and
+  exit codes match the TypeScript scripts.
+- Outbox alert dispatch: when `FORGE_MONITOR_OUTBOX=true`, the monitor reads
+  `forge_store::jobs::outbox::health` from 3b14, uses its live `outbox-age`
+  sample in place of the stored one, and pages `OUTBOX_DEAD` and
+  `OUTBOX_RECONCILIATION_REQUIRED` through the same receipts. Alerts carry
+  only counts, never outbox payloads. The configuration also follows the
+  merged reference: `inbox.delivery` is a monitored job and telemetry
+  operation, and the inbox delivery and cycle rollover flags require their
+  secrets.
+
+`rust/crates/forge-core/data/operations-reference.json` is generated from the
+TypeScript sources by `scripts/rust-operations-reference.mjs`: 100
+configuration cases, 144 probe cases, 48 telemetry events, 44 objectives, 9
+policies and 18 CLI runs, among others. The gate runs the exporter in `--check`
+mode.
+
+Deliberate deviations and notes:
+
+- Recovery-key export accepts SPKI or PKCS#1 PEM public keys. Tests generate
+  throwaway RSA keys and never print key material.
+- The OIDC token for internal requests comes from `VERCEL_OIDC_TOKEN`.
+- Telemetry is wired only into this milestone's routes.
+- The web `/api/health/ready` is unchanged. The runtime does not serve EVE's
+  `/eve/v1/health` (milestone 5).
+- The root `Cargo.toml` builds `num-bigint-dig` at `opt-level = 3` in dev, so
+  RSA fixture generation stays fast.
+- The operations acceptance "disconnected" check uses the pool's own connect
+  options, so tests never reach the host named in the environment text.
+
+New tests: 13 forge-core tests (reference parity, including the CLI runs), 8
+agent-runtime tests and 11 forge-server tests. The server tests use isolated
+`for30_*` schemas and a dedicated `forge_rust_operations` database
+(`FORGE_RUST_OPERATIONS_TEST_DATABASE_URL`). Local Postgres on macOS needs
+`LC_ALL=en_US.UTF-8`; without it the postmaster refuses to start. The gate log
+is `.forge/rust-rewrite/milestone-3b15.log`.
+
+Gate result: `bun run rewrite:verify` exited 1. The inventory, all reference
+fixture checks (including the new operations exporter), rustfmt, Clippy and
+TypeScript checks passed. `scripts/test-rust-postgres.py` passed 893 Rust tests
+with 1 failure: `agents_http::local_http_approval_is_canonical_and_streams_the_resolution`
+returned 500 at a load average of about 60. That route does not change on
+this branch. The whole `authentication` test binary then passed 51 of 51 on its
+own (`.forge/rust-rewrite/milestone-3b15-authentication-rerun.log`).
+`scripts/test-reference-postgres.py` reported 2998 passed, 26 failed and 616
+skipped JS tests. All 26 failures were timeouts, and this branch changes no
+app or package TypeScript. Rerun with `--testTimeout=60000`, 14 of the 15
+non-Postgres files passed
+(`.forge/rust-rewrite/milestone-3b15-js-rerun-timeout.log`). The last,
+`review-detail.test.tsx`, failed one test on a 1-second `findByText` wait, then
+passed when run alone. The timed-out `inbox.postgres.test.ts` case was not
+rerun, because it needs the reference Postgres fixtures. The 616 skipped tests
+are the existing environment-gated suites. The gate still needs a clean rerun
+on a quiet machine.
+
+### Milestone 4a implementation
+
+The retained React app's 110 server-function calls in 38 modules and its 27 API
+route files are mapped to Rust in
+[rust-rewrite-client-mapping.md](rust-rewrite-client-mapping.md). Exported call
+shapes and React consumers are unchanged, and no components, styles or
+interactions changed.
+
+Each server function now goes through `serverCall`. It uses the Rust adapter in
+the browser when `VITE_FORGE_SERVER_TRANSPORT=rust`; otherwise it keeps the
+TanStack Start function as the reference. The typed same-origin transport runs
+inside the protected-session fence. Its failures carry the sanitized "The
+request could not be completed." message plus the Rust status and code. Refusals
+that a server function returned in-band are mapped back in-band. Calls whose
+input never carried `workspaceId`/`sessionId` get them from the feature
+snapshot, once per protected-session epoch. TanStack RPC identifiers are not
+emulated. 109 calls use Rust. `importCanonicalProjectState` has no production
+caller and stays on Start.
+
+New Rust contracts:
+
+- **Bootstrap reads:**
+  - auth state;
+  - feature snapshot (`FeatureRollouts::snapshot`, 15 features);
+  - default home;
+  - team route state;
+  - ChatGPT status;
+  - promoted desktop release;
+  - started-assignment availability;
+  - the thread-summaries gate.
+- **Workspace data:**
+  - issue detail;
+  - issue and comment file attach/detach (`issues.files@1` with creation
+    recovery);
+  - import preview context;
+  - custom emojis (list, add, remove).
+- **Account and API:**
+  - revoke other sessions;
+  - `/api/docs` and `/api/openapi.json` aliases.
+- **Corrections:**
+  - a disabled profile edit is now 403 `FORBIDDEN` instead of a 500;
+  - a synchronous invitation reports `delivery: {state: "sent-synchronously"}`,
+    the TypeScript contract.
+
+Agent run recovery no longer settles a delivery on an older event.
+`nextRunSettlement` folds run events in sequence order: `run.started`,
+`run.created` and `approval.resolved` reopen a run, while waiting, approval and
+terminal events settle it. Both the HTTP agent client's stream recovery and the
+agent provider's thread recovery use it, so an older waiting or completion event
+cannot mark a later delivery on the same run as settled. The provider stops
+polling a legacy run whose stored state is no longer recoverable.
+
+`scripts/test-rust-postgres.py` now feeds migration SQL to `psql` from a temporary
+file. Under load, piping it into stdin deadlocked: Python blocked writing while
+`psql` held an open transaction. This was reproduced twice.
+
+- Rust: 8 HTTP acceptance tests in `client_contracts_http.rs`, plus unit tests for
+  emoji input and the default-home resolver.
+- React: 5 run-settlement tests, 1 HTTP agent client recovery test, 8 transport
+  tests and 9 adapter tests.
+
+Gate evidence:
+
+- `bun run rewrite:verify` passed these checks:
+  - all 35 source reference checks;
+  - rustfmt and Clippy;
+  - the Rust workspace on disposable PostgreSQL: 832 passed, 0 failed;
+  - typecheck in all three packages.
+- Its reference step did not run. It exited 1 with "Address already in use":
+  `test-reference-postgres.py` uses fixed ports, and a parallel session's
+  reference run held them. Log: `.forge/rust-rewrite/milestone-4a.log`.
+- The reference suites were rerun on their own once the ports were free. Both
+  runs had a load average of about 45 from parallel sessions, and neither run
+  passed.
+  - **Run 1** (`.forge/rust-rewrite/milestone-4a-reference.log`):
+    - agent runtime: 37 passed;
+    - loop scheduler: 28 passed;
+    - app: 2,942 passed, 25 failed, 607 skipped.
+  - **Run 2** (`.forge/rust-rewrite/milestone-4a-reference-2.log`):
+    - app: 2,959 passed, 8 failed, 607 skipped.
+- Almost every failure was a 5-second test timeout or a 1-second `findByText`
+  wait. The failing tests differed between runs. Every one of them passed in
+  another run, or when rerun with `--testTimeout=60000`
+  (`.forge/rust-rewrite/milestone-4a-timeouts-rerun.log`: 85 of 86).
+  - The remaining review-demo attachment test fails and passes alternately on
+    identical code when run alone.
+  - The one assertion failure, SLA `AT-01j4` in run 2, passed in run 1.
+  - None of these tests exercise the Rust transport: the Start transport stays
+    the default under test.
+- The reference step therefore has no green run at this load, and it is not
+  recorded as passed. It should be rerun on an idle machine.
+
+### Milestone 4c
+
+`rust/crates/forge-desktop` is a Tauri 2 macOS host for the existing React UI.
+It loads the application origin in its windows and implements every
+`ForgeHost` / `window.forgeDesktop` method as a Tauri command, so the React code
+and `apps/forge/src/host/forge-host.ts` are unchanged. The Electron host stays in
+place as the behavioral reference.
+
+- The bridge script `bridge/forge-desktop-bridge.js` is injected into the main
+  frame of each Forge window. It installs a frozen, non-configurable
+  `window.forgeDesktop` only when the page is on the application origin. Calls go
+  through `__TAURI_INTERNALS__.invoke`. A string rejection becomes an `Error`, as
+  with `ipcRenderer`. Host events use one Tauri event, `forge:host:event`.
+- The native bridge is scoped to the application origin. At startup the host adds
+  one capability: remote URL `<origin>/*`, windows `forge-*`, no local pages. It
+  grants the 17 generated `allow-forge-*` command permissions plus event
+  listen/unlisten. Each command also checks the window label and the webview's
+  current origin. It then validates input with the ported zod rules before any
+  native effect. Those rules use UTF-16 lengths, JavaScript `trim`, strict
+  `decodeURIComponent` and the zod 4 UUID pattern.
+- Packaged builds (`custom-protocol`) embed `FORGE_DESKTOP_APP_ORIGIN` at
+  compile time. The build script refuses a missing or non-HTTPS origin.
+  Development builds use `FORGE_DESKTOP_DEV_ORIGIN` or `http://localhost:3000`.
+- Browser sign-in, Codex and updates are later milestones. Their commands exist
+  and validate input, but run through placeholder services. The runtime does
+  not advertise `browser-auth`, `local-agent-runtimes` or `updates`, so the
+  React UI keeps its ordinary in-window sign-in and browser-host behavior.
+  `signOut` still broadcasts `auth-signed-out`.
+- Commands: `bun run desktop:tauri:dev` and `bun run desktop:tauri:build`
+  (`tauri build --no-bundle`). `@tauri-apps/cli` 2 is a root dev dependency.
+
+Parity table:
+
+| Electron capability | Tauri implementation | Test |
+| --- | --- | --- |
+| `contextBridge` exposes `window.forgeDesktop` (preload.ts) | Main-frame initialization script; frozen, non-configurable global; same 18 keys in the same order | `tauri-bridge-contract.test.ts`: shape, channel→command map, arguments, errors, events, origin/subframe |
+| `assertTrustedSender`: main frame, exact origin | Runtime capability (remote `<origin>/*`, `forge-*`, `local: false`); per-command label and webview-origin check | `ipc_tests`: other origins, foreign window, navigated-away window |
+| zod schemas in `bridge-contract.ts` | `contract.rs` | `contract::tests` (13); `ipc_tests::validates_input_before_any_native_effect` |
+| `getRuntime` | `forge_get_runtime`: `macos`, package version, implemented capabilities only | `ipc_tests::reports_the_macos_runtime_and_only_implemented_capabilities` |
+| `copyText` → `clipboard.writeText` | `tauri-plugin-clipboard-manager`, Rust side only (no JS permission) | `ipc_tests` validation and effect |
+| `openExternal` → `shell.openExternal` (https/mailto) | `tauri-plugin-opener` `open_url` after validation | `ipc_tests`, `contract::tests` |
+| `setUnreadCount` → `app.setBadgeCount` | `set_badge_count`, 0 clears (macOS badge is app-wide) | `ipc_tests` |
+| `setThemeSource` → `nativeTheme.themeSource`, background repaint | `AppHandle::set_theme`; non-macOS background repaint on change and `ThemeChanged` | `window_state::tests`, `ipc_tests` |
+| `showNotification`, click navigates | `mac-notification-sys` on a thread; click navigates the focused window; at most 32 click waiters | Validation in `ipc_tests`; click requires packaged acceptance |
+| `openWindow`, multi-window | `WindowManager::create`, labels `forge-N`, creation order for focus fallback | `ipc_tests::opens_new_windows_on_canonical_routes` |
+| Window chrome: hidden title bar, traffic lights (24, 17), sidebar vibrancy, 1280×800, min 720×520, dev-only devtools | `TitleBarStyle::Overlay`, `hidden_title`, `traffic_light_position`, `Effect::Sidebar` + follow window state, transparent (`macos-private-api`) | Constants; visual check pending packaged acceptance |
+| Bounds/maximized persistence, `restoreVisibleBounds` | `WindowStateStore` JSON in the app config directory, atomic write; same visibility rule | `window_state::tests` |
+| `will-navigate`, `setWindowOpenHandler`, `will-attach-webview` | `on_navigation`; `on_new_window` always denies native popups: same origin opens a Forge window, https/mailto open the browser. WKWebView has no `<webview>` tag | `navigation::tests` |
+| Application menu (`menu.ts`) | `menu.rs`: predefined items for Electron roles; Forge items keep their ids and shortcuts; Window/Help registered with NSApp | `menu::tests`; `ipc_tests::sends_menu_commands_to_the_focused_window_only` |
+| `forge://` deep links (`open-url`, argv, `second-instance`) | `RunEvent::Opened` and startup argv; queued before setup; `Info.plist` registers `forge` and `com.forge.desktop` | `navigation::tests`; `ipc_tests::navigates_deep_links_in_the_focused_window_or_queues_them` |
+| `activate`, `window-all-closed` | `RunEvent::Reopen` → focus or create; `ExitRequested` without code is prevented on macOS | Packaged acceptance |
+| `data-forge-host="macos"` on `dom-ready` | Bridge script sets it on `DOMContentLoaded` | `tauri-bridge-contract.test.ts` |
+| `forge:host:event`: `broadcast`, `broadcastExcept`, `sendToFocused`, run sender | Tauri event emitted per window label | `ipc_tests`: sign-out broadcast, local-agent event routing; JS event test |
+| Notification-only web permission handler | Not applicable: WKWebView web notifications are not granted; native notifications use the bridge | — |
+| CSP header injected when missing (packaged) | Not portable to WKWebView for remote pages; the application origin must send its own CSP | Gap, 4e |
+| `did-fail-load` retry dialog | Not ported: wry reports no main-frame load failure | Gap, 4e |
+| Single-instance lock | LaunchServices keeps one instance of a bundled macOS app | — |
+| Auth: `beginAuth`, `completeAuth`, `adoptAuthSession`, `signOut`, Better Auth events | Commands with validation; placeholder auth; `browser-auth` not advertised; sign-out broadcast | `ipc_tests`; implementation 4d |
+| Local Codex runtimes | Commands with validation; events routed to the starting window; placeholder broker | `ipc_tests`; implementation 4d |
+| Updater, `update-ready`, "Check for Updates…" | Menu item calls a no-op updater, like an unconfigured Electron build; `updates` not advertised | Implementation 4e |
+
+Known behavior difference: wry asks the navigation hook about every frame, not
+only the main frame. Inert `about:blank`/`about:srcdoc` frames and same-origin
+`blob:` URLs stay allowed. A cross-origin `https` iframe (for example an agent
+artifact preview on a storage origin) opens in the browser instead of loading
+inline. Packaged acceptance in 4e must check previews.
+
+What 4d needs: a `DesktopAuth` implementation. It must handle the PKCE request to
+`/auth/desktop`, callbacks on `com.forge.desktop` (`.dev` for development)
+through `RunEvent::Opened`, and binding the callback to the initiating window
+label. It must also adopt cookies into WKWebView (`Webview::set_cookie`), restore
+the session at startup, and keep offline sign-out working. Unbundled development
+builds also need the `.dev` scheme registered. A `LocalRuntimes` implementation
+must handle Codex discovery and supervision, using the existing sink and stopping
+on `RunEvent::Exit`.
+
+What 4e needs: bundle activation, signing and notarization, and an updater with
+release metadata. Packaged acceptance must cover notification clicks, vibrancy,
+deep links, load-failure handling, CSP and iframe previews.
+
+Verification evidence, all at commit `544a51d`:
+
+- `cargo test -p forge-desktop` passes 46 tests. Twelve of them drive the real
+  generated ACL through the Tauri mock runtime: every command is denied from
+  other, `http` and suffix origins, from foreign windows and from a window that
+  navigated away. The JavaScript contract test passes 7 tests against the
+  Electron preload. Renaming a bridge command fails the contract test, and
+  widening the capability to `https://*` fails the scope test. Both mutations
+  were reverted.
+- Tauri release build, `FORGE_DESKTOP_APP_ORIGIN=https://app.forge.example bun
+  run desktop:tauri:build`, built `target/release/Forge` (exit 0, 8m 12s). The
+  binary contains the fixture origin and no development origin. `rust-objcopy`
+  aborted while stripping debug info; this is a toolchain warning from the
+  workspace `strip = "debuginfo"` setting, and the binary was still produced.
+  With the origin unset or `http://`, a `custom-protocol` build fails. Nothing
+  was bundled, launched, signed, notarized or published. Log:
+  `.forge/rust-rewrite/milestone-4c-tauri-build.log`.
+- Full gate, run with `node scripts/verify-rust-rewrite.mjs` and
+  `LC_ALL=en_US.UTF-8` (Postgres refuses to start without a locale): source
+  checks, formatting, Clippy, all 868 Rust tests and three typechecks passed.
+  The reference step could not bind its fixed fixture ports because another
+  crew session's gate held them. Log: `.forge/rust-rewrite/milestone-4c.log`
+  (exit 1).
+- The reference step rerun alone once the ports were free. Every assertion
+  passed: 28 loop scheduler tests, 37 agent runtime tests, and 2,942 app tests,
+  including the new contract test. Nine app UI tests timed out at the default
+  5 seconds; 607 external-fixture tests remain skipped. Log:
+  `.forge/rust-rewrite/milestone-4c-reference.log` (exit 1).
+- The timeouts come from machine load (load average 45 to 60 from five
+  concurrent crew gates), not from 4c, which changes no file under
+  `apps/forge/src`. Each run failed a different set. Attempt 3 failed five
+  other tests: three timeouts and two element queries that gave up waiting
+  (`.forge/rust-rewrite/milestone-4c-attempt3.log`). An untouched checkout of
+  the base commit `d303bed` failed two under the same load. Running the affected files alone timed out 21 of 50 tests, all
+  timeouts (`.forge/rust-rewrite/milestone-4c-flaky-isolated.log`). Attempt 4
+  also hit three Rust timing failures in `agents_http` and `loop_recovery`
+  that passed in every other run (`.forge/rust-rewrite/milestone-4c-attempt4.log`).
+  Timeouts and assertions were left unchanged. A clean full gate still needs a
+  quiet machine.
+- Earlier logs: `milestone-4c-initial.log` (Postgres refused to start without
+  `LC_ALL`) and `milestone-4c-interrupted.log` (the `bun` wrapper received an
+  external SIGTERM).
+- Not run: packaged acceptance (4e), and the live browser sign-in and Codex
+  runtime paths (4d).
+
 ### Milestone 4e1 implementation
 
 This milestone ports the server half of 4e. The branch merges #72's branch
@@ -3363,10 +3747,11 @@ The operator routes keep the source's bearer check on
 `FORGE_DESKTOP_RELEASE_API_SECRET` (trimmed, compared by digest), the 401
 `{"error":"Unauthorized."}` body and the 400 `{"error": message}` envelope
 with the source's messages. The promoted-release read
-(`GET /api/desktop/releases/promoted`) is served by #73 (4a);
-`forge_store::desktop_releases::promoted` returns the same shape so that route
-can delegate after integration. This branch does not register the path, so
-the merge cannot produce a duplicate axum route.
+(`GET /api/desktop/releases/promoted`) stays with #73 (4a) in
+`bootstrap::promoted_release`. The feeds use
+`forge_store::desktop_releases::promoted`, which returns the same public
+shape without updater signatures. This branch does not register the path a
+second time, so axum has no duplicate route.
 
 Production promotion preflight: when `VERCEL_ENV=production`, promote first
 checks that the database's migration receipts match the source manifest, using

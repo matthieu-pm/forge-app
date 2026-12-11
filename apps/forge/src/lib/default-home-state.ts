@@ -1,8 +1,13 @@
 import { createServerFn } from "@tanstack/react-start"
 import { resolveDefaultHome } from "./default-home"
+import {
+  serverCall,
+  rustRequest,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
 /** Fresh server-owned preference, feature flags and membership for every default open. */
-export const loadDefaultHome = createServerFn({ method: "GET" }).handler(
+const loadDefaultHomeOnStart = createServerFn({ method: "GET" }).handler(
   async () => {
     const [
       { getRequest, setResponseHeader },
@@ -30,3 +35,13 @@ export const loadDefaultHome = createServerFn({ method: "GET" }).handler(
     })!
   }
 )
+export const loadDefaultHome = serverCall(
+  loadDefaultHomeOnStart,
+  loadDefaultHomeOnRust
+)
+
+async function loadDefaultHomeOnRust(): Promise<
+  CallResult<typeof loadDefaultHomeOnStart>
+> {
+  return rustRequest("GET", "/api/workspace/default-home")
+}
