@@ -12,7 +12,7 @@ use tauri::{App, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuil
 
 use crate::bridge::{
     Bridge, BridgeError, DesktopAuth, LocalAgentSink, LocalRuntimes, NativeEffects, NoUpdates,
-    UnavailableAuth, UnavailableLocalRuntimes,
+    UnavailableAuth, UnavailableLocalRuntimes, Updates,
 };
 use crate::command_names::COMMANDS;
 use crate::contract::{
@@ -123,6 +123,14 @@ fn harness_with_auth(
     auth: impl FnOnce(Arc<WindowManager<MockRuntime>>) -> Arc<dyn DesktopAuth>,
     runtimes: Arc<dyn LocalRuntimes>,
 ) -> Harness {
+    build_harness(auth, runtimes, |_| Arc::new(NoUpdates))
+}
+
+fn build_harness(
+    auth: impl FnOnce(Arc<WindowManager<MockRuntime>>) -> Arc<dyn DesktopAuth>,
+    runtimes: Arc<dyn LocalRuntimes>,
+    updates: impl FnOnce(Arc<WindowManager<MockRuntime>>) -> Arc<dyn Updates>,
+) -> Harness {
     let app = mock_builder()
         .manage(PendingRoutes::default())
         .invoke_handler(forge_command_handler!())
@@ -155,7 +163,7 @@ fn harness_with_auth(
         windows: windows.clone(),
         auth: auth(windows.clone()),
         runtimes,
-        updates: Arc::new(NoUpdates),
+        updates: updates(windows.clone()),
     });
     Harness {
         app,
@@ -863,4 +871,82 @@ fn routes_authorization_callbacks_and_product_links_opened_by_macos() {
         "https://forge.example/inbox"
     );
     assert_eq!(events.lock().unwrap().len(), 1);
+}
+
+/// A feed that offers one version, for the menu path below.
+struct OneOffer(&'static str);
+
+struct OfferedBundle(&'static str);
+
+#[async_trait]
+impl crate::updater::OfferedUpdate for OfferedBundle {
+    fn version(&self) -> String {
+        self.0.into()
+    }
+    async fn install(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl crate::updater::UpdateFeed for OneOffer {
+    async fn check(&self) -> Result<Option<Box<dyn crate::updater::OfferedUpdate>>, String> {
+        Ok(Some(Box::new(OfferedBundle(self.0))))
+    }
+}
+
+struct Later;
+
+impl crate::updater::RestartPrompt for Later {
+    fn restart_now(&self, _: &str) -> bool {
+        false
+    }
+    fn restart(&self) {
+        panic!("Later must not restart");
+    }
+}
+
+#[test]
+fn advertises_updates_and_announces_an_update_from_the_menu_to_every_window() {
+    let harness = build_harness(
+        |_| Arc::new(UnavailableAuth),
+        Arc::new(UnavailableLocalRuntimes),
+        |windows| {
+            Arc::new(crate::updater::ScheduledUpdates(
+                crate::updater::UpdateService::new(
+                    Arc::new(OneOffer("0.2.0")),
+                    windows,
+                    Arc::new(Later),
+                ),
+            ))
+        },
+    );
+    let first = harness.windows.create("/").unwrap();
+    let second = harness.windows.create("/inbox").unwrap();
+    let runtime = invoke(&first, "forge_get_runtime", json!({})).unwrap();
+    assert_eq!(
+        runtime["capabilities"],
+        json!([
+            "deep-links",
+            "dock-badge",
+            "multi-window",
+            "native-notifications",
+            "updates"
+        ])
+    );
+    let (first_events, second_events) = (record_events(&first), record_events(&second));
+    let bridge = harness.app.state::<Bridge>();
+    crate::menu::dispatch(
+        crate::menu::action_for("check-for-updates").unwrap(),
+        bridge.windows.as_ref(),
+        bridge.effects.as_ref(),
+        bridge.updates.as_ref(),
+    );
+    let expected = [json!({ "type": "update-ready", "version": "0.2.0" })];
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while second_events.lock().unwrap().is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(*first_events.lock().unwrap(), expected);
+    assert_eq!(*second_events.lock().unwrap(), expected);
 }

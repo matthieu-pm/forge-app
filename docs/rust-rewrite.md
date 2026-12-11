@@ -122,7 +122,7 @@ gate pass.
 | 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Passed |
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Implemented; full gate pending integration run |
 | 4e1 | Desktop release, update and operator routes | Implemented; full gate pending integration run |
-| 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Pending |
+| 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Implemented; full gate pending integration run |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
@@ -4105,3 +4105,173 @@ passed on `691966f`). All ran on a quiet machine and exited 0:
 
 The full `bun run rewrite:verify` was not run here. At the orchestrator's
 request, it belongs to the next integration run.
+
+### Milestone 4e
+
+The Tauri host is now a bundled macOS app with a working updater, and the
+release scripts handle its artifacts. Packaged checks ran against a local HTTPS
+origin in front of the Rust server. They did not touch production, real
+provider accounts, or real signing keys.
+
+Packaging (`tauri.conf.json`, `Entitlements.plist`):
+
+- `Forge.app` and a DMG. The bundle uses `com.forge.desktop`, the version from
+  `apps/forge/package.json`, the Productivity category, the existing icons,
+  the URL schemes `forge` and `com.forge.desktop`, and Electron's ATS keys. It
+  needs macOS 12 or later and uses the hardened runtime. The entitlements file
+  is empty because WKWebView needs no JIT exception.
+- `bun run desktop:tauri:bundle` (`scripts/desktop-tauri-bundle.mjs`) builds it.
+  Like `desktop:make`, it requires `FORGE_DESKTOP_APP_ORIGIN`. It stamps the
+  build year into the copyright, as `forge.config.ts` does. With
+  `FORGE_DESKTOP_UPDATE_BASE_URL`, it also requires
+  `FORGE_DESKTOP_UPDATER_PUBKEY` and `TAURI_SIGNING_PRIVATE_KEY`, and it writes
+  a signed `Forge.app.tar.gz`. Without those settings, the build has no update
+  checks and no updater bundle, like an Electron build without an update
+  service. With no `APPLE_*` variables set, the app is signed ad hoc.
+- `build.rs` refuses a release build that has only one of the two updater
+  settings, has a non-https base URL, or has a malformed minisign key.
+
+Updater (`src/updater.rs`):
+
+- The updater uses `tauri-plugin-updater` against the 4e1 feed
+  `{base}/tauri/darwin/{{arch}}/{{current_version}}`, with the compiled-in
+  public key and the desktop user agent. `allowDowngrades` accepts any version
+  other than the current one, so pause plus a fallback rolls clients back.
+  `requireSignedVersion` rejects a signature whose trusted comment names
+  another version.
+- The first check runs 30 s after launch, then every 6 h, and "Check for
+  Updates…" runs one immediately. Overlapping checks are coalesced. A version
+  that is already installed is not downloaded again.
+- After an install, every window gets `update-ready`. Then a native dialog,
+  "Forge {version} is ready to install.", offers Restart or Later. Restart goes
+  through `request_restart`, so the exit handlers stop Codex first. `updates`
+  is advertised only when the build has updater settings.
+
+4c deferrals:
+
+- CSP: when the user agent carries ` Forge-Desktop/`, the Rust server adds
+  Electron's packaged CSP to HTML responses that have none
+  (`forge-server/src/desktop_document_policy.rs`). It also sets
+  `vary: user-agent`. A test parses the policy string from
+  `electron/main/security.ts`, so the two cannot drift apart.
+- Cross-origin iframe previews: Electron's CSP has no `frame-src`, so
+  `default-src 'self'` blocks them before wry's navigation hook runs. Both hosts
+  behave the same: no request and no browser window. Same-origin previews load
+  inline.
+- Deep links, notification click and vibrancy: unchanged from 4c. Results are
+  below.
+- `did-fail-load` retry dialog: still not ported, because wry reports no
+  main-frame load failure. This is an open gap.
+
+Release scripts: `prepare-candidate.ts --host tauri [--bundle-dir]` takes the
+Tauri bundle. It zips `Forge.app` with `ditto` for Squirrel and adds
+`Forge-{v}-{arch}.app.tar.gz` with its `.sig` as `signature`.
+`upload-candidate.ts` and `change-release-state.ts` accept the four Electron
+artifacts plus either zero or two `tar.gz` artifacts, and the manifest
+requires a signature on each `tar.gz`. Promotion now also checks the Tauri feed
+for each architecture against the manifest's version, url and signature.
+`--host electron` is still the default.
+
+Packaged acceptance harness (`rust/crates/forge-desktop/acceptance/`, see its
+README):
+
+- a disposable PostgreSQL with the reference migrations and one seeded
+  password account;
+- the debug `forge-server`;
+- a Bun TLS front at `https://localhost:47443` that proxies `/api/*` to Rust
+  and serves fixture pages that stand in for the React UI;
+- a fake R2 bucket and download origin at `https://localhost:47444`.
+
+The TLS certificate comes from a throwaway local CA, trusted in the login
+keychain only for the run. The updater key is a throwaway with a password.
+Both live in `~/.forge-4e-acceptance-secrets`, outside the repository.
+`release.sh` runs the real upload, promote and pause scripts. A Bun preload
+replaces only their environment validation, which rejects loopback origins by
+design.
+
+Packaged results, on this Mac (Darwin 25.6, arm64) with ad hoc signed 0.1.0
+and 0.1.1 bundles installed in `.forge/rust-rewrite/4e-acceptance/install`.
+Evidence is in `.forge/rust-rewrite/`. Every request the app made is in
+`4e-acceptance/env/requests.jsonl`.
+
+| Check | How | Result | Evidence |
+| --- | --- | --- | --- |
+| Bundle metadata | `Info.plist`, `codesign -dv`, `.sig` trusted comment | Pass: identifier, version, schemes, ATS, category, hardened runtime, `version:` in the signature | `milestone-4e-bundle-0.1.0.log`, `milestone-4e-bundle-0.1.1.log` |
+| Release flow with Tauri artifacts | `prepare-candidate --host tauri`, `release.sh upload/promote/pause` | Pass: 18 objects, manifest, checksums, Squirrel and Tauri feeds verified on promote | `milestone-4e-release-scripts.log`, `milestone-4e-update-scenarios.log` |
+| Desktop CSP and user agent in WKWebView | `GET /` from the app | Pass: `Forge-Desktop/` user agent, Electron CSP on the document | `requests.jsonl` |
+| Update not offered | 0.1.0 promoted, client 0.1.0 | Pass: 204 | `milestone-4e-update-scenarios.log` |
+| Update paused | 0.1.1 promoted then paused without fallback, client 0.1.0 | Pass: 204 | same |
+| Update offered and applied | 0.1.1 promoted again, client 0.1.0 | Pass: 200, `tar.gz` downloaded, signature accepted, bundle replaced with a valid 0.1.1 signature. After relaunch the app reports 0.1.1 and gets 204 | same |
+| Rollback | 0.1.1 paused with fallback 0.1.0, client 0.1.1 | Pass: 0.1.0 offered and installed. After relaunch the app reports 0.1.0 and gets 204 | same |
+| Deep links | `open -a <install>/Forge.app <link>` warm and cold | Pass: `forge://inbox/deeplink-warm?x=1#h` and cold `forge://inbox/deeplink-cold?y=2#frag` load the route. `forge://evil/../x`, encoded traversal, non-callback `com.forge.desktop://` links and an unsolicited auth callback are ignored | `milestone-4e-deep-links.log` |
+| Cross-origin preview iframe | fixture iframe to `https://localhost:47444/preview.html` | Pass: no request, no browser window. Same-origin preview loaded | `requests.jsonl` |
+
+Not done here. The session could not get Screen Recording or Accessibility
+permission, so nothing could be clicked or captured. These checks are skips,
+not passes:
+
+- browser sign-in through the callback link, and through a pasted connection
+  code;
+- restart recovery of the signed-in session;
+- notification click;
+- the vibrancy screenshot;
+- iframe visuals;
+- local Codex cleanup on Cmd+Q;
+- the Restart and Later buttons in the update dialog (the install itself was
+  verified, and relaunches were done by quitting through an Apple Event);
+- screenshots and screen recordings.
+
+React UI rendering in WKWebView waits for 4b. The fixture page stands in for
+it. The bundles under test were built before the build-year copyright was
+added, so they carry the static `Copyright © Forge`.
+
+Workarounds in the harness only:
+
+- Bun 1.3.5's AWS SDK path rejects the local leaf certificate
+  (`ERR_TLS_CERT_ALTNAME_INVALID`), while curl, Bun `fetch` and `node:https`
+  accept it. TLS verification is off for the loopback upload process only.
+- `stage-release.ts` adds x64 placeholders, because this Mac builds arm64 only
+  and a release needs both architectures.
+- Building the DMG left a copy of `Forge.app` in `/Applications`. It came from
+  `bundle_dmg.sh`'s Applications link. That copy was removed and
+  unregistered.
+
+Left for a real release. Each item needs separate authorization:
+
+1. A Developer ID Application identity (`APPLE_SIGNING_IDENTITY`) with the same
+   team as the Electron app. The bridge release depends on it, because
+   Squirrel.Mac accepts the Tauri app only under the same designated
+   requirement.
+2. Notarization. Tauri reads `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`,
+   or an App Store Connect API key. CI exports `APPLE_APP_SPECIFIC_PASSWORD`
+   for Electron.
+3. A production updater keypair. The private key and its password become CI
+   secrets, and the public key goes into `FORGE_DESKTOP_UPDATER_PUBKEY`.
+   `FORGE_DESKTOP_UPDATE_BASE_URL` is the production
+   `/api/desktop/updates`.
+4. CI changes: an x64 build, `desktop:tauri:bundle` instead of
+   `desktop:make`, and `prepare-candidate --host tauri`.
+5. Publishing to the real bucket and promotion through the existing operator
+   flow and pause policy.
+
+Checks on this branch after merging 4d (#79) and 4e1 (#78). All exited 0:
+
+- `cargo fmt --all --check` and
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`
+  (`.forge/rust-rewrite/milestone-4e-clippy.log`)
+- `cargo test -p forge-desktop --locked`: 96 passed
+  (`.forge/rust-rewrite/milestone-4e-desktop-tests.log`)
+- `scripts/test-rust-postgres.py` (the whole workspace, including forge-server
+  and the 4 new `desktop_document_policy` tests): 1,016 passed, 0 failed, 0
+  ignored (`.forge/rust-rewrite/milestone-4e-rust-postgres-tests.log`)
+- `bun run typecheck --force`: 3 of 3 packages
+  (`.forge/rust-rewrite/milestone-4e-typecheck.log`)
+- `node scripts/rust-rewrite-inventory.mjs --check`
+  (`.forge/rust-rewrite/milestone-4e-inventory.log`)
+- `FORGE_DESKTOP_APP_ORIGIN=https://app.forge.example bun run desktop:tauri:build`
+  (`.forge/rust-rewrite/milestone-4e-tauri-build.log`)
+- `bun run desktop:tauri:bundle -- --target aarch64-apple-darwin` with the
+  acceptance settings, for 0.1.0 and 0.1.1 (the bundle logs above)
+
+The full `bun run rewrite:verify` was not run here. It belongs to the next
+integration run.

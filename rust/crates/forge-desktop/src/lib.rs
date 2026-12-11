@@ -13,6 +13,7 @@ pub mod native;
 pub mod navigation;
 pub mod origin;
 pub mod secrets;
+pub mod updater;
 pub mod window_state;
 pub mod windows;
 
@@ -25,7 +26,7 @@ use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, RunEvent, Runtime};
 
 use crate::auth::{AuthEnvironment, BrowserAuth, protocol};
-use crate::bridge::{Bridge, BridgeError, HostWindows, NoUpdates, WINDOW_LABEL_PREFIX};
+use crate::bridge::{Bridge, BridgeError, HostWindows, NoUpdates, Updates, WINDOW_LABEL_PREFIX};
 use crate::codex::app_server::CodexAppServer;
 use crate::codex::broker::{BrokerOptions, CodexBroker};
 use crate::codex::chatgpt::{ChatGptConnection, ReqwestChatGptHttp};
@@ -138,10 +139,14 @@ fn secret_store(_service: String) -> Arc<dyn SecretStore> {
 pub fn run() {
     let development = tauri::is_dev();
     let app_origin = resolve_app_origin(development).unwrap_or_else(|message| panic!("{message}"));
+    let updater_settings =
+        updater::compiled_settings(development).unwrap_or_else(|message| panic!("{message}"));
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(PendingRoutes::default())
         .invoke_handler(forge_command_handler!())
         .menu(move |app| menu::build(app, development))
@@ -228,6 +233,22 @@ pub fn run() {
                 id: Arc::new(|| uuid::Uuid::new_v4().to_string()),
                 now: Arc::new(|| chrono::Utc::now().timestamp_millis()),
             });
+            let updates: Arc<dyn Updates> = match updater_settings.clone() {
+                Some(settings) => {
+                    let service = updater::UpdateService::new(
+                        Arc::new(updater::TauriFeed::new(
+                            handle.clone(),
+                            settings,
+                            host_user_agent(&host_version),
+                        )),
+                        windows.clone(),
+                        Arc::new(updater::DialogRestartPrompt::new(handle.clone())),
+                    );
+                    service.schedule();
+                    Arc::new(updater::ScheduledUpdates(service))
+                }
+                None => Arc::new(NoUpdates),
+            };
             app.manage(AuthCallbacks(Arc::clone(&auth)));
             app.manage(Bridge {
                 app_origin: app_origin.clone(),
@@ -236,7 +257,7 @@ pub fn run() {
                 windows: windows.clone(),
                 auth: auth.clone(),
                 runtimes: Arc::new(broker),
-                updates: Arc::new(NoUpdates),
+                updates,
             });
 
             let mut routes: Vec<String> = app

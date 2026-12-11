@@ -10,6 +10,7 @@ pub mod call_providers;
 mod calls;
 mod definitions;
 mod desktop_auth;
+pub mod desktop_document_policy;
 pub mod desktop_releases;
 pub mod desktop_retention;
 mod documents;
@@ -542,6 +543,9 @@ pub fn router_with_state(state: state::AppState) -> Router {
         .merge(auth_routes)
         .merge(api_routes)
         .with_state(state)
+        .layer(axum::middleware::from_fn(
+            desktop_document_policy::desktop_document_policy,
+        ))
 }
 
 fn health_response(code: &str, status: StatusCode) -> Response {
