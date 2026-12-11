@@ -8,6 +8,7 @@ import { retireProtectedSession } from "@/lib/protected-session"
 import { addTeamMembers } from "@/lib/team-member-state"
 import { createTeam, getTeamRouteState, loadTeams } from "@/lib/team-state"
 import { loadViewProjects } from "@/lib/saved-view-functions"
+import { loadSharedInbox } from "@/lib/shared-inbox-functions"
 
 vi.mock("@tanstack/react-start", () => {
   const builder = {
@@ -138,6 +139,30 @@ describe("Rust adapters", () => {
         data: { workspaceId: "w", sessionId: "s", definition: {} as never },
       })
     ).resolves.toBe('[{"id":"p"}]')
+  })
+
+  it("reads shared inbox pages with the caller's session binding", async () => {
+    const page = {
+      workspaceId: "w2",
+      userId: "u",
+      sessionId: "s2",
+      entries: [],
+      nextCursor: null,
+    }
+    reply("POST", "/api/workspace/inbox", () => json(page))
+
+    await expect(
+      loadSharedInbox({
+        data: { workspaceId: "w2", sessionId: "s2", cursor: "c" },
+      })
+    ).resolves.toEqual(page)
+    expect(sent().filter((route) => route.method === "POST")).toEqual([
+      {
+        method: "POST",
+        url: "/api/workspace/inbox",
+        body: { workspaceId: "w2", sessionId: "s2", cursor: "c" },
+      },
+    ])
   })
 
   it("binds commands that omit the session to the current workspace", async () => {

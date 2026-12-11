@@ -38,7 +38,7 @@ export becomes `serverCall(XOnStart, XOnRust)` from
 
 There are no generated TanStack RPC identifiers anywhere in this path.
 
-## Server functions (110 calls in 38 modules)
+## Server functions (111 calls in 39 modules)
 
 | Module                           | Server function                     | Rust endpoint                                                                                       | Notes                                                                                                            |
 | -------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -123,6 +123,7 @@ There are no generated TanStack RPC identifiers anywhere in this path.
 | `saved-view-functions.ts`        | `persistSavedView`                  | `POST /api/workspace/views`                                                                         |                                                                                                                  |
 | `security-state.ts`              | `loadWorkspaceSecurity`             | `GET /api/workspace/security`                                                                       |                                                                                                                  |
 | `security-state.ts`              | `mutateWorkspaceSecurity`           | `POST /api/workspace/security`                                                                      |                                                                                                                  |
+| `shared-inbox-functions.ts`      | `loadSharedInbox`                   | `POST /api/workspace/inbox`                                                                         | keeps the caller's `workspaceId`/`sessionId`                                                                     |
 | `shared-sla-api.ts`              | `loadSharedSlaPolicy`               | `POST /api/workspace/sla`                                                                           |                                                                                                                  |
 | `shared-sla-api.ts`              | `persistSharedSlaPolicy`            | `POST /api/workspace/sla/save`                                                                      |                                                                                                                  |
 | `shared-sla-api.ts`              | `reconcileSharedSlaGate`            | `POST /api/workspace/sla/reconcile`                                                                 |                                                                                                                  |
@@ -188,8 +189,9 @@ its own Rust endpoint and an HTTP acceptance test in
   port before Rust can be the only backend.
 - The operator, cron and desktop-update routes listed as not ported above.
 - The parallel port of outbox delivery, shared inbox, recurring generation and
-  cycle close was not on this branch. Its client calls need the same
-  `serverCall` adapter once they land.
+  cycle close (3b14) landed in the integration branch. Its new client call,
+  `loadSharedInbox`, uses the same `serverCall` adapter; the recurring calls
+  keep theirs with 3b14's session-bound save.
 - A few refusals are less specific than the Start reference, because Rust
   folds them into one status: `NoActiveWorkspace` is a 403 `FORBIDDEN`, so
   team actions say "You do not have access to this workspace." instead of
