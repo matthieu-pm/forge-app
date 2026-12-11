@@ -4,6 +4,7 @@
 # test account, the Rust server, and the local HTTPS origins from origin.ts.
 #
 #   environment.sh start   # needs FORGE_ACCEPTANCE_SECRETS (see README.md)
+#   FORGE_ACCEPTANCE_UI=react environment.sh start   # serve apps/forge/dist/spa
 #   environment.sh stop
 #
 # Nothing here reads DATABASE_URL or any real credential. Stop only signals the
@@ -18,6 +19,8 @@ PG_PORT="${FORGE_ACCEPTANCE_PG_PORT:-47432}"
 RUST_PORT="${FORGE_ACCEPTANCE_RUST_PORT:-47100}"
 APP_PORT="${FORGE_ACCEPTANCE_APP_PORT:-47443}"
 DOWNLOAD_PORT="${FORGE_ACCEPTANCE_DOWNLOAD_PORT:-47444}"
+UI="${FORGE_ACCEPTANCE_UI:-fixture}"
+SPA_DIR="$ROOT/apps/forge/dist/spa"
 TEST_EMAIL="desktop-acceptance@forge.test"
 TEST_PASSWORD="forge-4e-acceptance-password"
 RELEASE_SECRET="forge-4e-acceptance-release-secret"
@@ -68,8 +71,14 @@ INSERT INTO account (id, account_id, provider_id, user_id, password)
 VALUES ('desktop-acceptance-account', 'desktop-acceptance-user', 'credential', 'desktop-acceptance-user', '$hash');
 SQL
 
+  local spa=()
+  if [[ "$UI" == react ]]; then
+    [[ -f "$SPA_DIR/index.html" ]] || { echo "Build the SPA first: (cd apps/forge && bun run build:spa)" >&2; return 1; }
+    spa=(FORGE_SPA_DIR="$SPA_DIR")
+  fi
+
   (cd "$ROOT" && cargo build -q -p forge-server --bin forge-server)
-  env -i PATH="$PATH" HOME="$HOME" \
+  env -i PATH="$PATH" HOME="$HOME" ${spa[@]+"${spa[@]}"} \
     DATABASE_URL="$database" \
     BETTER_AUTH_URL="https://localhost:$APP_PORT" \
     BETTER_AUTH_SECRET="forge-4e-acceptance-auth-secret-0123456789" \
@@ -87,6 +96,7 @@ SQL
     FORGE_ACCEPTANCE_APP_PORT="$APP_PORT" \
     FORGE_ACCEPTANCE_DOWNLOAD_PORT="$DOWNLOAD_PORT" \
     R2_DESKTOP_RELEASE_BUCKET="forge-desktop-acceptance" \
+    FORGE_ACCEPTANCE_UI="$UI" \
     bun "$HERE/origin.ts" >"$STATE/origin.log" 2>&1 &
   echo $! >"$STATE/origin.pid"
 

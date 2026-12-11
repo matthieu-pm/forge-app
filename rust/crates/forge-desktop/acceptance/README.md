@@ -11,7 +11,10 @@ never touches production, a real provider account, or a real signing key.
 | App origin: `/api/*` proxied to Rust, fixture pages otherwise | `https://localhost:47443` |
 | Download origin: fake R2 (PUT/HEAD) and public `/desktop/…` | `https://localhost:47444` |
 
-`fixture/index.html` stands in for the React UI until 4b lands. It shows the
+With `FORGE_ACCEPTANCE_UI=react` (after `cd apps/forge && bun run build:spa`),
+the Rust server serves the real React SPA through `FORGE_SPA_DIR` and the app
+origin forwards every path, WebSockets included. Otherwise
+`fixture/index.html` stands in for the React UI. It shows the
 host version, capabilities and session, and has buttons for every host command
 the checks use. `fixture/auth-desktop.html` stands in for `/auth/desktop`.
 Every request is logged as JSON lines to
