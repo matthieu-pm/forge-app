@@ -114,7 +114,7 @@ gate pass.
 | 3b13a3b | App delivery ledger, background draining and authenticated recovery | Passed |
 | 3b13a3 | Active delivery queue, authority handoff and recovery | Passed |
 | 3b13b | Native child-agent execution, shared sandbox, usage and recovery | In progress |
-| 3b14 | Post-baseline main features: outbox delivery, shared inbox, recurring generation, cycle close | Implemented; gate exit 1 (port conflict, load timeouts) |
+| 3b14 | Post-baseline main features: outbox delivery, shared inbox, recurring generation, cycle close | Implemented; gate exit 1 under load, awaiting integration gate |
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Pending |
 | 4a | Existing React server-call adapters and missing Rust feature contracts | Pending |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
@@ -3288,7 +3288,7 @@ New tests: 29 Postgres acceptance tests (8 recurring, 7 cycle rollover, 6
 outbox, 8 inbox) in an isolated `forge_rust_post_baseline` database. There are
 also 4 worker-handler tests, 6 schema-readiness unit tests and an updated
 recurring template acceptance test. The gate log is
-`.forge/rust-rewrite/milestone-3b14.log`.
+`.forge/rust-rewrite/milestone-3b14-exit1.log`.
 
 Gate result: `bun run rewrite:verify` exited 1. The inventory, reference-fixture,
 rustfmt, Clippy and TypeScript checks passed. `scripts/test-rust-postgres.py`
@@ -3302,6 +3302,34 @@ about 55. All 14 failures were timeouts in React component suites and
 files passed when rerun with `--testTimeout=60000`
 (`.forge/rust-rewrite/milestone-3b14-js-rerun-timeout.log`: 87 of 88, then
 `review-detail.test.tsx` 7 of 7). The 607 skipped tests are the existing
-environment-gated suites. The gate still needs a clean rerun on a quiet
-machine. An earlier run that failed Clippy and hit the same port conflict is
-kept in `.forge/rust-rewrite/milestone-3b14-port-conflict.log`.
+environment-gated suites. An earlier run that failed Clippy and hit the same port conflict is kept in
+`.forge/rust-rewrite/milestone-3b14-port-conflict.log`.
+
+`scripts/test-reference-postgres.py` now takes a machine-wide `flock` on
+`forge-reference-postgres.lock` in the system temporary directory. Concurrent
+gates queue and print the holder's process ID; the kernel releases the lock on
+any exit. While holding the lock, the script also waits for the fixed ports to
+be released by runs from checkouts without the lock. It never connects to
+their listeners, and neither wait has a timeout. The ports and the reference
+suites' dedicated-database guards are unchanged from `main`.
+
+Later runs, all still exit 1:
+
+- `.forge/rust-rewrite/milestone-3b14-sigterm.log`: another session's `pkill`
+  stopped this run during the Rust tests (exit 143). Before that,
+  `forge-agent-runtime`'s
+  `private_schema_upgrade_preserves_existing_runs_and_rejects_changed_migration_digests`
+  failed once because `DROP DATABASE` raced a closing connection. This branch
+  does not change that crate.
+- `.forge/rust-rewrite/milestone-3b14-port-busy.log`: 862 Rust tests passed,
+  0 failed. The reference step stopped on a port held by a run without the
+  lock, before the port wait existed.
+- `.forge/rust-rewrite/milestone-3b14-busy-timeout.log`: 862 Rust tests passed,
+  0 failed. The reference step queued for the ports, then ran 3640 JS tests:
+  3032 passed, 1 failed and 607 skipped. The failure was a 5000 ms timeout in
+  `project-dialog-concurrency.test.tsx`, which this branch does not change. The
+  load average was about 60 on 10 cores.
+
+The milestone has no clean gate run yet. At the orchestrator's request, a
+single integration gate will run on a quiet machine instead of further
+per-session reruns.
