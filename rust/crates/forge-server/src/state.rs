@@ -133,6 +133,7 @@ pub struct AppState {
     pub(crate) oauth: Option<Arc<crate::oauth_provider::ChatGptClient>>,
     pub(crate) dns: Option<Arc<dyn forge_store::security::TxtResolver>>,
     pub(crate) public_api: Option<bool>,
+    pub(crate) desktop_releases: Option<Arc<crate::desktop_releases::Settings>>,
 }
 
 impl AppState {
@@ -208,6 +209,7 @@ impl AppState {
             oauth: None,
             dns: None,
             public_api: None,
+            desktop_releases: None,
             files: None,
             issue_retention: None,
             sla_scheduler: None,
@@ -251,6 +253,10 @@ impl AppState {
     }
     pub fn with_dns(mut self, resolver: Arc<dyn forge_store::security::TxtResolver>) -> Self {
         self.dns = Some(resolver);
+        self
+    }
+    pub fn with_desktop_releases(mut self, settings: crate::desktop_releases::Settings) -> Self {
+        self.desktop_releases = Some(Arc::new(settings));
         self
     }
     pub fn with_public_api(mut self, enabled: bool) -> Self {

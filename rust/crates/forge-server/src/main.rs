@@ -58,6 +58,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &environment,
             )?)
             .with_model_proxy(model_proxy)
+            .with_desktop_releases(forge_server::desktop_releases::Settings::configured(
+                &environment,
+            ))
             .with_agents(agents)
             .with_files(storage, grant_secret)
             .with_profile_editing(
