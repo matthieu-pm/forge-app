@@ -298,8 +298,8 @@
     },
     {
       "area": "apps/forge/src/lib",
-      "sourceFiles": 222,
-      "testFiles": 110
+      "sourceFiles": 224,
+      "testFiles": 113
     },
     {
       "area": "apps/forge/src/router.test.ts",
