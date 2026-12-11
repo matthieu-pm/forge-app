@@ -8,6 +8,7 @@ pub mod codex;
 pub mod command_names;
 pub mod contract;
 pub mod events;
+pub mod load_failure;
 pub mod menu;
 pub mod native;
 pub mod navigation;
@@ -176,6 +177,11 @@ pub fn run() {
                 work_areas: Arc::new(move || monitor_work_areas(&monitors_handle)),
                 vibrancy: true,
                 user_agent: Some(host_user_agent(&app.package_info().version.to_string())),
+                load_failures: cfg!(target_os = "macos").then(|| {
+                    Arc::new(load_failure::LoadFailures::new(Arc::new(
+                        load_failure::DialogLoadFailurePrompt::new(handle.clone()),
+                    )))
+                }),
             };
             let store = WindowStateStore::new(&app.path().app_config_dir()?);
             let windows = WindowManager::new(

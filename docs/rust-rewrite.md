@@ -4284,8 +4284,32 @@ Updater (`src/updater.rs`):
   inline.
 - Deep links, notification click and vibrancy: unchanged from 4c. Results are
   below.
-- `did-fail-load` retry dialog: still not ported, because wry reports no
-  main-frame load failure. This is an open gap.
+- `did-fail-load` retry dialog (`src/load_failure.rs`): wry's WebKit
+  navigation delegate does not implement
+  `webView:didFailProvisionalNavigation:withError:` or
+  `webView:didFailNavigation:withError:`.
+  - At the first window, the host adds both methods to wry's delegate class.
+    It then sets each webview's delegate again, because WebKit records a
+    delegate's optional methods when the delegate is set.
+  - A watched window starts on `about:blank` and loads its route only after the
+    observer is attached, so a failed first page is also reported.
+  - WebKit sends these callbacks for the main frame only. Electron ignores
+    `ERR_ABORTED`; WebKit's equivalents are ignored here:
+    `NSURLErrorCancelled`, and the policy and plug-in interruptions (102, 204)
+    caused by Forge's own navigation decisions.
+  - Other failures show Electron's warning: "Forge couldn’t reach the
+    application server.", with the error description underneath, and the
+    buttons Retry and Close Window. Retry loads the failing URL again when it
+    is on the application origin, and otherwise reloads.
+  - Differences from Electron: a window gets at most one prompt at a time
+    instead of stacked boxes. Electron's dialog `title` is not shown on macOS,
+    so it is dropped.
+  - Unit tests cover the ignored codes, the retry target, both answers,
+    windows that closed before or during the prompt, and one prompt per
+    window.
+  - Not yet compiled or run: builds are on hold for the integration run. The
+    packaged check still to do is stopping the app origin and checking the
+    prompt, Retry and Close Window.
 
 Release scripts: `prepare-candidate.ts --host tauri [--bundle-dir]` takes the
 Tauri bundle. It zips `Forge.app` with `ditto` for Squirrel and adds

@@ -2060,6 +2060,8 @@ dependencies = [
  "jsonwebtoken",
  "libc",
  "mac-notification-sys",
+ "objc2",
+ "objc2-foundation",
  "rand 0.8.8",
  "regex",
  "reqwest 0.12.28",

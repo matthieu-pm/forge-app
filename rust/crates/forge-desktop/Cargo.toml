@@ -53,6 +53,9 @@ uuid.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 mac-notification-sys = "0.6"
+# Page load failures: the same objc2 releases wry uses.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSDictionary", "NSError", "NSString"] }
 security-framework = "3"
 
 [dev-dependencies]

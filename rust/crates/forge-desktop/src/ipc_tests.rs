@@ -153,6 +153,8 @@ fn build_harness(
             // Vibrancy needs a real NSWindow; the mock runtime has none.
             vibrancy: false,
             user_agent: None,
+            // Load failures are reported by WKWebView, which the mock runtime lacks.
+            load_failures: None,
         },
     );
     let effects = Arc::new(RecordingEffects::default());
