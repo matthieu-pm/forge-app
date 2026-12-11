@@ -14,12 +14,13 @@ validateReleaseEnvironment("upload")
 type CandidateArtifact = {
   platform: "darwin"
   architecture: "arm64" | "x64"
-  kind: "dmg" | "zip"
+  kind: "dmg" | "zip" | "tar.gz"
   fileName: string
   objectKey: string
   sha256: string
   sizeBytes: number
   notarizationRef?: string
+  signature?: string
 }
 
 type CandidateMetadata = {
@@ -55,9 +56,16 @@ const artifacts = candidates.flatMap(({ artifacts }) => artifacts)
 const identities = new Set(
   artifacts.map(({ architecture, kind }) => `${architecture}:${kind}`)
 )
-if (identities.size !== 4) {
+const updaterBundles = artifacts.filter(({ kind }) => kind === "tar.gz").length
+if (
+  identities.size !== artifacts.length ||
+  !["arm64:dmg", "arm64:zip", "x64:dmg", "x64:zip"].every((identity) =>
+    identities.has(identity)
+  ) ||
+  ![0, 2].includes(updaterBundles)
+) {
   throw new Error(
-    "A release requires DMG and ZIP artifacts for both architectures."
+    "A release requires DMG and ZIP artifacts for both architectures, and Tauri updater bundles for both or neither."
   )
 }
 
@@ -141,10 +149,11 @@ for (const artifact of artifacts) {
   await putImmutableObject({
     key: artifact.objectKey,
     body: await readFile(localPath),
-    contentType:
-      artifact.kind === "dmg"
-        ? "application/x-apple-diskimage"
-        : "application/zip",
+    contentType: {
+      dmg: "application/x-apple-diskimage",
+      zip: "application/zip",
+      "tar.gz": "application/gzip",
+    }[artifact.kind],
     expectedSha256: artifact.sha256,
     metadata: { architecture: artifact.architecture },
   })

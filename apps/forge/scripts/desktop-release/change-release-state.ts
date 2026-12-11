@@ -3,11 +3,15 @@ import { validateReleaseEnvironment } from "../lib/script-environment"
 
 type ManifestArtifact = {
   architecture: "arm64" | "x64"
-  kind: "dmg" | "zip"
+  kind: "dmg" | "zip" | "tar.gz"
   objectKey: string
   sha256: string
   sizeBytes: number
+  signature?: string
 }
+
+// Tauri's `{{arch}}` names in the updater feed path.
+const tauriArchitectures = { arm64: "aarch64", x64: "x86_64" } as const
 
 type ReleaseManifest = {
   version: string
@@ -64,7 +68,10 @@ function isManifest(value: unknown): value is ReleaseManifest {
         typeof artifact === "object" &&
         (artifact.architecture === "arm64" ||
           artifact.architecture === "x64") &&
-        (artifact.kind === "dmg" || artifact.kind === "zip") &&
+        (artifact.kind === "tar.gz"
+          ? typeof artifact.signature === "string"
+          : (artifact.kind === "dmg" || artifact.kind === "zip") &&
+            artifact.signature === undefined) &&
         typeof artifact.objectKey === "string" &&
         typeof artifact.sha256 === "string" &&
         typeof artifact.sizeBytes === "number"
@@ -101,9 +108,16 @@ async function verifyPublicCandidate(version: string) {
   const identities = new Set(
     value.artifacts.map(({ architecture, kind }) => `${architecture}:${kind}`)
   )
-  if (value.artifacts.length !== 4 || identities.size !== 4) {
+  const updaterBundles = value.artifacts.filter(
+    ({ kind }) => kind === "tar.gz"
+  ).length
+  if (
+    identities.size !== value.artifacts.length ||
+    value.artifacts.length !== 4 + updaterBundles ||
+    ![0, 2].includes(updaterBundles)
+  ) {
     throw new Error(
-      "The public desktop manifest must contain exactly four artifacts."
+      "The public desktop manifest must contain four artifacts, plus a Tauri updater bundle for each architecture or none."
     )
   }
   for (const requiredIdentity of [
@@ -111,6 +125,7 @@ async function verifyPublicCandidate(version: string) {
     "arm64:zip",
     "x64:dmg",
     "x64:zip",
+    ...(updaterBundles ? ["arm64:tar.gz", "x64:tar.gz"] : []),
   ]) {
     if (!identities.has(requiredIdentity)) {
       throw new Error(
@@ -250,6 +265,44 @@ async function verifySquirrelMetadata(
   }
 }
 
+// Any version other than the client's is offered, so ask as a client of 0.0.0.
+async function verifyTauriMetadata(version: string, manifest: ReleaseManifest) {
+  for (const bundle of manifest.artifacts.filter(
+    ({ kind }) => kind === "tar.gz"
+  )) {
+    const response = await fetch(
+      new URL(
+        `/api/desktop/updates/tauri/darwin/${tauriArchitectures[bundle.architecture]}/0.0.0`,
+        required("FORGE_RELEASE_API_ORIGIN")
+      ),
+      { cache: "no-store" }
+    )
+    if (response.status !== 200) {
+      throw new Error(
+        `The ${bundle.architecture} Tauri update endpoint failed (${response.status}).`
+      )
+    }
+    const update = (await response.json()) as {
+      version?: unknown
+      url?: unknown
+      signature?: unknown
+    }
+    const expectedUrl = new URL(
+      `/${bundle.objectKey}`,
+      required("FORGE_DESKTOP_DOWNLOAD_ORIGIN")
+    ).toString()
+    if (
+      update.version !== version ||
+      update.url !== expectedUrl ||
+      update.signature !== bundle.signature
+    ) {
+      throw new Error(
+        `The ${bundle.architecture} Tauri update endpoint does not match Forge v${version}.`
+      )
+    }
+  }
+}
+
 const action = process.argv[2]
 if (action !== "promote" && action !== "pause") {
   throw new Error("The release action must be promote or pause.")
@@ -261,6 +314,7 @@ if (action === "promote") {
   const manifest = await verifyPublicCandidate(version)
   await changeReleaseState(version, "promote")
   await verifySquirrelMetadata(version, manifest)
+  await verifyTauriMetadata(version, manifest)
   console.log(`Promoted and verified Forge v${version}.`)
 } else {
   await changeReleaseState(version, "pause")
