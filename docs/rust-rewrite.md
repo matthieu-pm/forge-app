@@ -3880,10 +3880,22 @@ Parity table:
 
 Differences from Electron:
 
-- Electron never handles `com.forge.desktop` callback links. `setupMain` is
-  called with `csp: false` and no `scheme: true`, so `registerProtocolScheme`
-  never runs, and only the pasted connection code completes sign-in. The Tauri
-  host handles the callback as the 4c notes planned. The pasted code still works.
+- Intentional deviation from strict parity, decided by the user: the Tauri
+  host accepts both callback links and the pasted connection code. Electron
+  never handles `com.forge.desktop` callback links: `setupMain` is called with
+  `csp: false` and no `scheme: true`, so `registerProtocolScheme` never runs,
+  and only the pasted code completes sign-in. A callback link gets the same
+  checks as a pasted code:
+  - PKCE: the code is redeemed only with the S256 verifier the host generated
+    for that request, and the server checks it against the challenge.
+  - Single use: each `begin` clears earlier verifiers, and a verifier is
+    removed on its first use. The server also consumes its ticket. A replayed
+    or unsolicited callback finds no verifier and is rejected without a
+    request.
+  - Window binding: `auth-ready` and `returnTo` go only to the window that
+    started the request.
+  - Only the build's own scheme and the exact `auth/callback` path with a
+    `#token=` fragment are accepted. A release build ignores `.dev` links.
 - Unbundled development binaries cannot own a URL scheme on macOS. Development
   builds use the pasted connection code, as Electron development did. The `.dev`
   scheme needs a bundled build (4e).
