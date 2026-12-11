@@ -201,6 +201,10 @@ INSERT INTO account(id,account_id,provider_id,user_id,password) VALUES(${literal
     FORGE_AGENT_ARTIFACT_SECRET: secret(),
     FORGE_MODEL_CREDENTIAL_KEK: randomBytes(32).toString("base64"),
     AGENT_FAKE_RUNTIME_ENABLED: "true",
+    // A placeholder managed model, as in the Rust agent tests, so Auto routes
+    // to the fixture runtime. No runtime here calls a provider.
+    OPENAI_API_KEY: "fixture-managed-key",
+    FORGE_MANAGED_OPENAI_MODELS: "gpt-5",
     FORGE_PROFILE_EDITING_ENABLED: "true",
     FORGE_PERSONAL_PREFERENCE_SYNC_ENABLED: "true",
     // The same product features the Rust acceptance suite enables.
