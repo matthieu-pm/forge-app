@@ -3408,8 +3408,13 @@ drift. Keeping bundles in the same table means the 3b7 desktop retention
 cleanup and the unique `object_key` cover them without changes. The
 TypeScript reference reads and writes are unaffected. Because the manifest now
 includes 0080, the production preflight blocks promotion until 0080 is
-applied. Main has no 0080 yet; a later main migration needs renumbering, like
-0079 was.
+applied.
+
+Rewrite-branch migrations must be renumbered after main's on each main merge.
+They are currently `0079_agent_auto_connection_preference.sql` and
+`0080_desktop_updater_artifacts.sql`; each renumbering also updates its
+snapshot, journal entry, `migrations.generated.json` and the reference
+inventory.
 
 Promotion rules: the source's four artifacts stay required. A release that
 carries any `tar.gz` must carry both, or promotion fails with
