@@ -124,7 +124,7 @@ gate pass.
 | 4e1 | Desktop release, update and operator routes | Passed |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Passed for the integration gate; interactive packaged checks skipped (see 4e) |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
-| 5a | Local fixtures for Neon-guarded suites | Implemented; 3 real failures found; full gate blocked (disk full) |
+| 5a | Local fixtures for Neon-guarded suites | Implemented; gate exits 1 only on 3 real stale-test failures (see 5a) |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
 Rust workspace tests, Rust formatting and Clippy. Database, browser, live-provider
@@ -4634,13 +4634,11 @@ directly, and the gate has no step that runs JS suites against the Rust host.
 The Rust side of the same behavior is covered by its own Postgres tests in
 `scripts/test-rust-postgres.py` and the source-fixture checks.
 
-Counts come from one run of all 25 files
-(`.forge/rust-rewrite/5a-neon-local-first.log`, exit 1). In that run,
-`database-release-rehearsal` also failed: `applyRehearsalRelease` still
-hard-coded the staging target. After the `defaultIsolatedTestTarget` fix it
-passed 2 of 2, and `integration-fixtures` passed 1 of 1 again, in a
-`--neon-guarded-only` rerun. 22 of 25 files pass; the 3 failing files are the
-real failures below.
+Counts come from the full gate below. `database-release-rehearsal` failed in
+the first local run (`.forge/rust-rewrite/5a-neon-local-first.log`), because
+`applyRehearsalRelease` still hard-coded the staging target. After the
+`defaultIsolatedTestTarget` fix it passes 2 of 2. 22 of 25 files pass; the 3
+failing files are the real failures below.
 
 Guard unit tests: `isolated-test-database.test.ts` 7 of 7,
 `serialized-migrations.test.ts` and the other `scripts/lib` tests pass (131
@@ -4648,12 +4646,24 @@ passed, 8 environment-skipped). `bun run typecheck` for `apps/forge` passes.
 `rust/reference-inventory.json` was regenerated: the `scripts` area gained one
 source and one test file.
 
-Gate: not passed. `bun run rewrite:verify` on `ef772b7` started at a 1-minute
-load of 12.0 and exited 1 after 15 minutes. The machine's data volume was full
-(289 MB free of 926 GB). The Rust test build and the reference step stopped
-with `No space left on device`. The inventory check also failed, because the
-inventory had not been regenerated yet (fixed in `fddd5ef`). No assertion
-failed in that run. Log: `.forge/rust-rewrite/5a-gate.log` (exit 1). Once the
-machine has space, the gate has to be rerun. Because the 3 real failures are
-now enabled, it will exit 1 until their owners fix them or decide how to
-handle them.
+A first gate on `ef772b7` stopped when the machine's disk filled (289 MB
+free; `No space left on device` in the Rust build and the reference step). The
+inventory check also failed then, because it had not been regenerated yet
+(fixed in `fddd5ef`). Log: `.forge/rust-rewrite/5a-gate.log` (exit 1).
+
+Gate: after space was freed and this worktree's `target/` was cleaned,
+`bun run rewrite:verify` on `34a3d74` started at a 1-minute load of 11.6 and
+exited 1 after 17 minutes. With `LC_ALL=en_US.UTF-8`, Python 3.12 and rustup's
+cargo 1.99.1. All 37 source-fixture checks, rustfmt, Clippy, the three
+TypeScript checks and `build:spa` passed. The Rust workspace passed 1,027
+tests with 0 failed and 0 ignored. Reference phase: 3,103 app tests passed
+(3,096 before plus the 7 guard tests) and 607 were skipped, plus 4 more app
+tests, 28 loop scheduler tests and 37 agent runtime tests. No test failed. The
+607 are still skipped in that phase; the Neon-guarded phase then ran 25 files:
+540 passed, 6 failed and 21 did not run, all from the 3 real failures above.
+uploads and file-delivery were reported as skipped. That phase is the step's
+only failure, so the gate exits 1. Log: `.forge/rust-rewrite/5a-gate2.log`
+(exit 1).
+
+The gate stays at exit 1 until the 3 stale tests or the missing triggers are
+fixed, or their owners decide otherwise. No assertion was weakened to pass.
