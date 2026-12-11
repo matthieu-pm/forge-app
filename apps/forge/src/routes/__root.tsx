@@ -322,26 +322,38 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <AccountPreferenceProvider>
-          <PersonalPreferenceEffects />
-          <DesktopTitleBar />
-          {children}
-          <HostIntegration />
-          <Toaster />
-        </AccountPreferenceProvider>
-        <TanStackDevtools
-          config={{
-            position: "bottom-left",
-          }}
-          plugins={[
-            {
-              name: "Tanstack Router",
-              render: <TanStackRouterDevtoolsPanel />,
-            },
-          ]}
-        />
+        <AppFrame>{children}</AppFrame>
         <Scripts />
       </body>
     </html>
+  )
+}
+
+/**
+ * Everything the document body renders around the routes. The Start shell wraps
+ * it in `<html>`; the standalone SPA mounts it inside its static `index.html`.
+ */
+export function AppFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <>
+      <AccountPreferenceProvider>
+        <PersonalPreferenceEffects />
+        <DesktopTitleBar />
+        {children}
+        <HostIntegration />
+        <Toaster />
+      </AccountPreferenceProvider>
+      <TanStackDevtools
+        config={{
+          position: "bottom-left",
+        }}
+        plugins={[
+          {
+            name: "Tanstack Router",
+            render: <TanStackRouterDevtoolsPanel />,
+          },
+        ]}
+      />
+    </>
   )
 }

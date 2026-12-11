@@ -1,8 +1,3 @@
-import { createServerFn } from "@tanstack/react-start"
-import {
-  addTeamMembersSchema,
-  teamMemberQuerySchema,
-} from "@/lib/team-member-contract"
 import {
   serverCall,
   inBand,
@@ -10,47 +5,12 @@ import {
   type CallData,
   type CallResult,
 } from "@/lib/server-transport/transport"
-
-const loadTeamMembersOnStart = createServerFn({ method: "GET" })
-  .validator(teamMemberQuerySchema)
-  .handler(async ({ data }) => {
-    const [
-      { getRequest },
-      { requireSessionActor },
-      { getTeamMemberDirectory },
-    ] = await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/adapters/auth/session-actor.server"),
-      import("@/application/teams/team-members.server"),
-    ])
-    return getTeamMemberDirectory(
-      await requireSessionActor(getRequest()),
-      data.slug
-    )
-  })
-export const loadTeamMembers = serverCall(
-  loadTeamMembersOnStart,
+import type * as Start from "./team-member-state.start"
+export const loadTeamMembers = serverCall<typeof Start.loadTeamMembersOnStart>(
   loadTeamMembersOnRust
 )
-
-const addTeamMembersOnStart = createServerFn({ method: "POST" })
-  .validator(addTeamMembersSchema)
-  .handler(async ({ data }) => {
-    const [{ getRequest }, { requireSessionActor }, application] =
-      await Promise.all([
-        import("@tanstack/react-start/server"),
-        import("@/adapters/auth/session-actor.server"),
-        import("@/application/teams/team-members.server"),
-      ])
-    return application.addTeamMembers(
-      await requireSessionActor(getRequest()),
-      data
-    )
-  })
-export const addTeamMembers = serverCall(
-  addTeamMembersOnStart,
-  addTeamMembersOnRust
-)
+export const addTeamMembers =
+  serverCall<typeof Start.addTeamMembersOnStart>(addTeamMembersOnRust)
 
 function membersPath(slug: string) {
   return `/api/workspace/teams/${encodeURIComponent(slug.trim().toLowerCase())}/members`
@@ -59,16 +19,16 @@ function membersPath(slug: string) {
 async function loadTeamMembersOnRust({
   data,
 }: {
-  data: CallData<typeof loadTeamMembersOnStart>
-}): Promise<CallResult<typeof loadTeamMembersOnStart>> {
+  data: CallData<typeof Start.loadTeamMembersOnStart>
+}): Promise<CallResult<typeof Start.loadTeamMembersOnStart>> {
   return rustRequest("GET", membersPath(data.slug))
 }
 
 async function addTeamMembersOnRust({
   data,
 }: {
-  data: CallData<typeof addTeamMembersOnStart>
-}): Promise<CallResult<typeof addTeamMembersOnStart>> {
+  data: CallData<typeof Start.addTeamMembersOnStart>
+}): Promise<CallResult<typeof Start.addTeamMembersOnStart>> {
   const result = await inBand(
     rustRequest<{ ok: true } | { ok: false; message: string }>(
       "POST",

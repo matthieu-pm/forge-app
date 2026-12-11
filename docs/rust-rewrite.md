@@ -118,7 +118,7 @@ gate pass.
 | 3b15 | Operations monitor, alert receipts, internal diagnostics and telemetry transport | Passed |
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Passed |
 | 4a | Existing React server-call adapters and missing Rust feature contracts | Passed |
-| 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
+| 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Passed full gate; browser acceptance recorded (see 4b) |
 | 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Passed |
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Implemented; full gate pending integration run |
 | 4e1 | Desktop release, update and operator routes | Implemented; full gate pending integration run |
@@ -4105,3 +4105,127 @@ here; it is left to the integration run.
 - Not run: the full gate, packaged acceptance (4e), a live browser sign-in
   against a deployed origin, the live ChatGPT plan OAuth flow, and a real Codex
   CLI.
+
+### Milestone 4b implementation
+
+This milestone delivers the existing React app as a standalone SPA against the
+Rust server. Components, styles, the route tree, loaders and providers are
+unchanged. The integration branch with PRs #72 to #76 (`32f8d77`) is merged in.
+Every client call from #72 (the shared inbox, the three recurring-issue calls
+and shared cycles) goes through `serverCall`.
+
+Separating the SPA from TanStack Start:
+
+- Every `createServerFn`, `createServerOnlyFn` and server-only helper from the
+  39 client modules moved into a `*.start.ts` companion beside its module. The
+  companion registers the Start implementation with `provideStart`. The module
+  keeps the exported call, built with `serverCall<typeof Start.XOnStart>(rust)`.
+  It imports the companion as a type only.
+- Only the Start router (`src/router.tsx`) imports the companions, through
+  `src/lib/server-transport/start-functions.ts`. The Start app and its
+  reference tests behave as before. A call with no registered Start
+  implementation rejects instead of throwing synchronously.
+- `importCanonicalProjectState` exists only in its Start companion. It has no UI
+  caller, and project import goes through the Rust imports endpoints. The
+  decision is recorded in `docs/rust-rewrite-client-mapping.md`.
+- Router options and the session hooks moved to `src/app-router.ts`, shared by
+  both routers. The root route's providers moved into an exported `AppFrame`,
+  which the SPA uses as the root shell in place of the Start HTML document.
+
+The SPA build:
+
+- `apps/forge/spa/` holds `index.html`, `main.tsx` and its own generated route
+  tree. `vite.spa.config.ts` builds it to `dist/spa` with the transport fixed to
+  Rust and the `src/routes/api` files ignored. `bun run dev:spa` proxies `/api`
+  (including WebSockets) to `FORGE_RUST_BIND`.
+- `spa/server-boundary.ts` fails the build if Start, Nitro, workflow, database,
+  provider SDK, Better Auth server code, a `.start`/`.server` module or the
+  Start router enters the graph. The gate now runs `build:spa`.
+
+Rust:
+
+- `POST /api/auth/change-email` follows Better Auth 1.6.26 as Forge configures
+  it. The link goes to the new address, and the account moves only when that
+  link is opened. `verify-email` completes the confirmation and verification
+  steps, signing in a signed-out browser. It has Better Auth's throttle of 3
+  requests per 10 seconds.
+- `FORGE_SPA_ORIGINS` adds trusted origins for writes and auth callbacks.
+- `FORGE_SPA_DIR` serves a built SPA from the Rust origin. Page paths fall back
+  to `index.html`, `/assets/` files are immutable, and `/api` paths, missing
+  assets and path escapes are 404.
+- `scripts/test-rust-postgres.py` passes extra arguments through to
+  `cargo test`, for narrowed local reruns. The gate passes none.
+
+`scripts/spa-local-stack.mjs up|down` runs a disposable loopback PostgreSQL,
+the Rust server with the fixture agent runtime and local files, and the Vite
+SPA. `up --built` serves `dist/spa` from Rust instead. It seeds two verified
+accounts, because the stack has no mail provider. A placeholder managed OpenAI
+model (as in the Rust agent tests) lets Auto route to the fixture runtime; no
+runtime in the stack calls a provider.
+
+Tests:
+
+- Rust: change-email HTTP acceptance (refusals, throttle, existing address,
+  confirmation, verification, signed-out sign-in), SPA origin acceptance, the
+  change-email token against the installed Better Auth (`crypto.changeEmailJwt`
+  fixture), and SPA serving unit tests.
+- React: transport registry tests, server-boundary tests, and a regression test
+  for each client bug below.
+
+Browser acceptance (`carbon browser`, against `scripts/spa-local-stack.mjs`):
+
+- **Vite dev server** proxying to the Rust debug build, recorded in
+  `.forge/rust-rewrite/milestone-4b-browser.mp4`:
+  - Sign in as a seeded account, then create a workspace with an uploaded logo.
+  - Send a Forge agent message with an attached `notes.txt`. Rust stored the
+    file under its local storage, and the fixture runtime streamed its reply.
+  - Open `/settings/profile` directly and reload it.
+  - Create a second workspace and switch back.
+  - In a second tab, switch workspace, then sign out. The first tab followed
+    each change without a focus event and landed on
+    `/login?redirect=%2Finbox`. Signing in as the other account there moved
+    both tabs to onboarding.
+- **Built SPA served by Rust** (`up --built`):
+  - A signed-out deep link redirects to `/login?redirect=…`. Sign-in returns
+    to it, and a reload keeps the page.
+  - `/join/<dotted token>` gets `index.html` with `no-cache`, hashed
+    `/assets/*` files are immutable, and a missing asset or unknown `/api` path
+    is 404.
+  - A sign-out in one tab sent a hidden second tab to sign-in, and signing in
+    again moved it back into the app.
+- Change-email was not exercised in the browser, because the local stack has no
+  mail provider. The Rust HTTP test covers the whole link flow.
+
+Acceptance found two client bugs, shared with the Start app, and both are fixed:
+
+- `changesPreferenceIdentity` only matched string URLs, but Better Fetch passes
+  its hooks a `URL` object in the browser. Sign-in, sign-out and workspace
+  switches therefore never settled the protected session. A tab re-verified only
+  on its 30-second poll or a window focus, so the page stayed on "Verifying
+  your session…" for up to 30 seconds after sign-in.
+- After a sign-out in another tab, the identity provider compared `null`
+  (unknown) with `null` (signed out) and skipped the route reset, so that tab
+  never reached sign-in. Unknown is now `undefined`.
+
+Unoptimized scrypt took about 20 seconds per sign-in in dev builds, so
+`Cargo.toml` now optimizes `scrypt`, `salsa20`, `pbkdf2` and `sha2` in the dev
+profile, as it already did for `num-bigint-dig`.
+
+Gate evidence:
+
+- `bun run rewrite:verify` exited 0. Log: `.forge/rust-rewrite/milestone-4b.log`.
+  - all 37 source reference checks;
+  - rustfmt and Clippy;
+  - the Rust workspace on disposable PostgreSQL: 955 passed, 0 failed;
+  - reference suites: app 3,090 passed and 607 skipped (the existing
+    environment-gated suites), workflow 4 passed, agent runtime 37 passed, loop
+    scheduler 28 passed;
+  - typecheck in all three packages;
+  - `build:spa`, with no server-only module in the graph.
+- The first run (`.forge/rust-rewrite/milestone-4b-run1.log`) exited 1. Every
+  other step passed, but the Rust test step crashed before running any tests:
+  the merge had kept this branch's `run_sql` call, and the integration branch had
+  replaced that helper with a file-fed `subprocess.run`. Using the integration
+  branch's call fixed it.
+- Nothing was skipped. Change-email was not exercised in the browser (see
+  above).

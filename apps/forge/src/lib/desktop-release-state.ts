@@ -1,27 +1,18 @@
-import { createServerFn } from "@tanstack/react-start"
 import {
   serverCall,
   rustRequest,
   type CallResult,
   type Wire,
 } from "@/lib/server-transport/transport"
-
-const loadPromotedDesktopReleaseOnStart = createServerFn({
-  method: "GET",
-}).handler(async () => {
-  const { getPromotedDesktopRelease } =
-    await import("@/application/desktop-releases/desktop-release-service.server")
-  return getPromotedDesktopRelease()
-})
-export const loadPromotedDesktopRelease = serverCall(
-  loadPromotedDesktopReleaseOnStart,
-  loadPromotedDesktopReleaseOnRust
-)
+import type * as Start from "./desktop-release-state.start"
+export const loadPromotedDesktopRelease = serverCall<
+  typeof Start.loadPromotedDesktopReleaseOnStart
+>(loadPromotedDesktopReleaseOnRust)
 
 async function loadPromotedDesktopReleaseOnRust(): Promise<
-  CallResult<typeof loadPromotedDesktopReleaseOnStart>
+  CallResult<typeof Start.loadPromotedDesktopReleaseOnStart>
 > {
   return rustRequest<
-    Wire<CallResult<typeof loadPromotedDesktopReleaseOnStart>>
+    Wire<CallResult<typeof Start.loadPromotedDesktopReleaseOnStart>>
   >("GET", "/api/desktop/releases/promoted")
 }

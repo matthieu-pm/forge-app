@@ -19,11 +19,14 @@ const desktopProtocol =
     ? desktopCallbackProtocol("")
     : desktopCallbackProtocol(window.location.search)
 
+// Better Fetch passes hooks a URL object when the base URL is absolute, as it
+// is in the browser.
 function changesPreferenceIdentity(url: unknown) {
+  const href = url instanceof URL ? url.href : url
   return (
-    typeof url === "string" &&
+    typeof href === "string" &&
     /\/api\/auth\/(?:sign-in(?:\/|$)|sign-up(?:\/|$)|sign-out(?:\?|$)|delete-user(?:\?|$)|organization\/set-active(?:\?|$)|revoke-(?:session|sessions|other-sessions)(?:\?|$))/.test(
-      url
+      href
     )
   )
 }

@@ -52,6 +52,11 @@
       "testFiles": 1
     },
     {
+      "area": "apps/forge/spa",
+      "sourceFiles": 3,
+      "testFiles": 1
+    },
+    {
       "area": "apps/forge/src/adapters",
       "sourceFiles": 39,
       "testFiles": 13
@@ -60,6 +65,11 @@
       "area": "apps/forge/src/api",
       "sourceFiles": 8,
       "testFiles": 2
+    },
+    {
+      "area": "apps/forge/src/app-router.ts",
+      "sourceFiles": 1,
+      "testFiles": 0
     },
     {
       "area": "apps/forge/src/application/actor.ts",
@@ -298,7 +308,7 @@
     },
     {
       "area": "apps/forge/src/lib",
-      "sourceFiles": 224,
+      "sourceFiles": 264,
       "testFiles": 113
     },
     {
@@ -348,6 +358,11 @@
     },
     {
       "area": "apps/forge/vite.config.ts",
+      "sourceFiles": 1,
+      "testFiles": 0
+    },
+    {
+      "area": "apps/forge/vite.spa.config.ts",
       "sourceFiles": 1,
       "testFiles": 0
     },

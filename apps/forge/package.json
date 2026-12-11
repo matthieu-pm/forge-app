@@ -8,6 +8,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev --port 3000",
+    "dev:spa": "vite --config vite.spa.config.ts",
+    "build:spa": "vite build --config vite.spa.config.ts",
+    "preview:spa": "vite preview --config vite.spa.config.ts",
     "desktop:host": "wait-on http://localhost:3000 && electron-forge start",
     "email:dev": "email dev --dir src/emails --port 3001",
     "build": "bun scripts/write-readiness-manifest.ts && bun scripts/check-production-schema.ts && vite build && bun scripts/verify-workflow-build.ts",

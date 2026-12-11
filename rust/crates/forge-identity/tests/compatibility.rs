@@ -88,6 +88,35 @@ fn verification_jwt_matches_the_installed_authentication_library() {
 }
 
 #[test]
+fn change_email_jwt_matches_the_installed_authentication_library() {
+    use forge_identity::{change_email_token, verify_email_token};
+    let fixture = fixtures();
+    let case = &fixture["crypto"]["changeEmailJwt"];
+    let token = case["token"].as_str().unwrap();
+    let secret = case["secret"].as_str().unwrap();
+    let now = case["now"].as_i64().unwrap();
+    assert_eq!(
+        change_email_token(
+            case["email"].as_str().unwrap(),
+            case["updateTo"].as_str().unwrap(),
+            case["requestType"].as_str().unwrap(),
+            secret,
+            now
+        )
+        .unwrap(),
+        token
+    );
+    let claims = verify_email_token(token, secret, now).unwrap();
+    assert_eq!(claims.email, "test@example.test");
+    assert_eq!(claims.update_to.as_deref(), Some("next@example.test"));
+    assert_eq!(
+        claims.request_type.as_deref(),
+        Some("change-email-verification")
+    );
+    assert!(verify_email_token(token, secret, now + 3600).is_err());
+}
+
+#[test]
 fn invite_links_match_reference_signatures_and_reject_other_token_types() {
     use forge_identity::invite::InviteClaims;
     let fixture = fixtures();

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { listTeams } from "@/lib/team-state"
+// Registers the TanStack Start functions these tests exercise.
+import "@/lib/team-state.start"
 
 const mocks = vi.hoisted(() => ({
   handlers: Array.from({ length: 9 }, () => vi.fn()),
