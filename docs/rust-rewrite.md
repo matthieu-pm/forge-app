@@ -3255,6 +3255,10 @@ average above 45 from other sessions' builds. Every failure was a timeout, and
 the deadlines are unchanged. The local log is
 `.forge/rust-rewrite/milestone-3b13b-reference-load.log` (exit 1).
 
+No further gates run from this branch. One integration session merges this
+work with the other open rewrite PRs and runs a single full gate once the
+machine is quiet. 3b13b stays in progress until that gate passes.
+
 ### Milestone 3b
 
 The 3b scope is complete against the baseline reference. This closing review
