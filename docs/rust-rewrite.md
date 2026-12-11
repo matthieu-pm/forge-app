@@ -114,6 +114,7 @@ gate pass.
 | 3b13a3b | App delivery ledger, background draining and authenticated recovery | Passed |
 | 3b13a3 | Active delivery queue, authority handoff and recovery | Passed |
 | 3b13b | Native child-agent execution, shared sandbox, usage and recovery | In progress |
+| 3b14 | Post-baseline main features: outbox delivery, shared inbox, recurring generation, cycle close | Implemented; gate exit 1 under load, awaiting integration gate |
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Pending |
 | 4a | Existing React server-call adapters and missing Rust feature contracts | Pending |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
@@ -3225,3 +3226,110 @@ Sandbox code and program inputs use temporary directories reserved by the
 runtime. Cleanup targets the provider session that accepted the files. When a
 replacement session restores a snapshot, it checks and removes abandoned
 runtime directories before making the workspace available.
+
+### Milestone 3b14 implementation
+
+This milestone merges `main` from baseline `ac2f7eb` and ports its server
+features to Rust: FOR-33, FOR-65, FOR-68, FOR-69 and the production
+migration-receipt check `79f238e`. The website commits `b823c33` and `5119aba`
+were merged but have no server behavior to port. Main's
+`0075_agent_auto_connection_preference.sql` collided with the shared-inbox
+migration of the same number, so the merge renumbers it to
+`0079_agent_auto_connection_preference.sql` and adds its snapshot and journal
+entry. `rust/reference-inventory.json` now lists 80 migrations and 127 routes.
+`scripts/test-reference-postgres.py` adds isolated reference fixtures for the
+outbox, inbox, recurring and rollover suites.
+
+Outbox delivery (`forge_store::jobs::outbox`) schedules one job per event and
+consumer. Each job checks a version-bound receipt before calling the provider.
+If the provider lookup is ambiguous, the job moves to reconciliation instead of
+delivering again. Once the retry budget runs out, the job is dead-lettered; an
+operator can resolve or replay it. A changed identity, version or payload also
+dead-letters the job. A worker that loses its lease cannot publish its receipt.
+
+The shared inbox activates once without backfilling history. It fans out in
+bounded recipient batches and re-checks access before each insert. Subscribed
+comments and direct mentions group into one activity, and the direct reason
+wins. Reads use repeatable-read isolation and hide items whose team, comment or
+membership access has been revoked. Cursors are bound to the workspace, user
+and session that created them.
+
+Recurring issues use the `recurringIssues` rollout. A schedule creates its first
+issue as soon as it is saved. Duplicate saves with the same command key share
+one schedule. Dispatch creates only the latest due occurrence after downtime.
+Occurrences that are disabled or fall before activation are recorded as
+skipped and are not backfilled. Each generation runs as the
+`recurring:{schedule}` principal and goes through the canonical issue command,
+including the owner's current membership and team access. If the owner loses
+access or the template becomes invalid, the schedule pauses until an admin
+takes ownership. Rows that predate the feature stay inactive until they are
+explicitly activated.
+
+Cycle close uses the `cycleRollover` rollout. When a cycle ends, one closure
+receipt freezes its counts and history in a single transaction. That
+transaction also carries open issues into the next window, creating the window
+if it is missing. Teams that opt out of carryover keep that setting for older
+clients. Closed cycles reject new issues with `issues_cycle_closed`.
+`POST /api/workspace/inbox`, `POST /api/internal/inbox-delivery` and
+`GET /api/internal/cycle-rollover` match the source authentication and
+response shapes. `forge-production-schema` blocks promotion when the database's
+migration receipts do not match the source manifest.
+
+Deliberate deviations: the outbox port includes `health()` but not the monitor
+alert dispatch. The AT-01 SIGKILL child-process cases are covered by
+in-process lost-worker leases. Reference daylight-saving occurrences are covered
+by the shared calendar fixture rather than by Postgres cases. A carryover change
+while rollover is off returns a 400 `IssueRejected`, and a stale recurring
+delete stays 409 `TemplateConflict`. Recurrence instants now reject local years
+outside 1000–9999, matching the source's `Intl` re-parse. The reference
+template fixture covers that edge.
+
+New tests: 29 Postgres acceptance tests (8 recurring, 7 cycle rollover, 6
+outbox, 8 inbox) in an isolated `forge_rust_post_baseline` database. There are
+also 4 worker-handler tests, 6 schema-readiness unit tests and an updated
+recurring template acceptance test. The gate log is
+`.forge/rust-rewrite/milestone-3b14-exit1.log`.
+
+Gate result: `bun run rewrite:verify` exited 1. The inventory, reference-fixture,
+rustfmt, Clippy and TypeScript checks passed. `scripts/test-rust-postgres.py`
+passed 862 Rust tests with 0 failed. `scripts/test-reference-postgres.py` could
+not start: another session's reference run held its fixed ports 55444, 56464
+and 56525. After those ports were freed, the reference suite ran on its own
+(`.forge/rust-rewrite/milestone-3b14-reference-postgres.log`, exit 1). It
+reported 3019 passed, 14 failed and 607 skipped JS tests at a load average of
+about 55. All 14 failures were timeouts in React component suites and
+`recovery.test.ts`; none of those files change on this branch. The 8 failing
+files passed when rerun with `--testTimeout=60000`
+(`.forge/rust-rewrite/milestone-3b14-js-rerun-timeout.log`: 87 of 88, then
+`review-detail.test.tsx` 7 of 7). The 607 skipped tests are the existing
+environment-gated suites. An earlier run that failed Clippy and hit the same port conflict is kept in
+`.forge/rust-rewrite/milestone-3b14-port-conflict.log`.
+
+`scripts/test-reference-postgres.py` now takes a machine-wide `flock` on
+`forge-reference-postgres.lock` in the system temporary directory. Concurrent
+gates queue and print the holder's process ID; the kernel releases the lock on
+any exit. While holding the lock, the script also waits for the fixed ports to
+be released by runs from checkouts without the lock. It never connects to
+their listeners, and neither wait has a timeout. The ports and the reference
+suites' dedicated-database guards are unchanged from `main`.
+
+Later runs, all still exit 1:
+
+- `.forge/rust-rewrite/milestone-3b14-sigterm.log`: another session's `pkill`
+  stopped this run during the Rust tests (exit 143). Before that,
+  `forge-agent-runtime`'s
+  `private_schema_upgrade_preserves_existing_runs_and_rejects_changed_migration_digests`
+  failed once because `DROP DATABASE` raced a closing connection. This branch
+  does not change that crate.
+- `.forge/rust-rewrite/milestone-3b14-port-busy.log`: 862 Rust tests passed,
+  0 failed. The reference step stopped on a port held by a run without the
+  lock, before the port wait existed.
+- `.forge/rust-rewrite/milestone-3b14-busy-timeout.log`: 862 Rust tests passed,
+  0 failed. The reference step queued for the ports, then ran 3640 JS tests:
+  3032 passed, 1 failed and 607 skipped. The failure was a 5000 ms timeout in
+  `project-dialog-concurrency.test.tsx`, which this branch does not change. The
+  load average was about 60 on 10 cores.
+
+The milestone has no clean gate run yet. At the orchestrator's request, a
+single integration gate will run on a quiet machine instead of further
+per-session reruns.

@@ -63,3 +63,69 @@ fn template_payload_size_counts_serialized_utf16_instead_of_utf8_bytes() {
         );
     }
 }
+
+fn schedule(value: &Value) -> forge_core::recurrence::Schedule {
+    forge_core::recurrence::Schedule::from_value(value).unwrap()
+}
+
+#[test]
+fn recurrence_calendar_matches_source_dates_instants_and_cursor_search() {
+    use forge_core::recurrence as r;
+    let fixture: Value =
+        forge_core::json::parse(include_str!("../data/templates-reference.json")).unwrap();
+    let calendar = &fixture["calendar"];
+    for case in calendar["dates"].as_array().unwrap() {
+        let s = schedule(&case["schedule"]);
+        assert_eq!(
+            r::date(&s, case["index"].as_u64().unwrap()).unwrap(),
+            case["expected"],
+            "{case}"
+        );
+    }
+    for case in calendar["indexes"].as_array().unwrap() {
+        let s = schedule(&case["schedule"]);
+        assert_eq!(
+            serde_json::json!(r::index_on_date(
+                &s.first_due,
+                s.unit,
+                s.interval,
+                case["date"].as_str().unwrap()
+            )),
+            case["expected"],
+            "{case}"
+        );
+    }
+    for case in calendar["instants"].as_array().unwrap() {
+        let at = if case["schedule"].is_object() {
+            r::occurrence_at(
+                &schedule(&case["schedule"]),
+                case["index"].as_u64().unwrap(),
+            )
+        } else {
+            r::instant(
+                case["date"].as_str().unwrap(),
+                case["time"].as_str().unwrap(),
+                case["timezone"].as_str().unwrap(),
+            )
+        }
+        .unwrap();
+        assert_eq!(
+            at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            case["expected"],
+            "{case}"
+        );
+    }
+    for case in calendar["next"].as_array().unwrap() {
+        let s = schedule(&case["schedule"]);
+        assert_eq!(
+            r::next_index(
+                &s,
+                case["now"].as_str().unwrap().parse().unwrap(),
+                case["minimum"].as_u64().unwrap()
+            )
+            .unwrap(),
+            case["expected"].as_u64().unwrap(),
+            "{case}"
+        );
+    }
+}

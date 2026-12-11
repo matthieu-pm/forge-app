@@ -19,6 +19,7 @@ pub mod issues;
 pub mod journal;
 pub mod planning;
 pub mod projects;
+pub mod recurrence;
 pub mod security;
 pub mod security_commands;
 pub mod subscription;

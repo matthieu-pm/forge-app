@@ -2,6 +2,7 @@
 //! deletion-journal preparation as application commands, including callback SQL.
 pub mod cli;
 pub mod invitations;
+pub mod outbox;
 mod recovery;
 pub mod retention;
 pub mod runner;
@@ -137,9 +138,16 @@ impl JobStore {
         tx.commit().await.map_err(failed)
     }
     pub async fn defer(&self, lease: &Lease) -> Result<()> {
+        self.defer_for(lease, 60_000).await
+    }
+    /// Expected gating delay; keeps identity and checkpoints without using a retry.
+    pub async fn defer_for(&self, lease: &Lease, delay_ms: u32) -> Result<()> {
+        if delay_ms > 3_600_000 {
+            return Err(Code::InvalidInput.into());
+        }
         let mut tx = self.transaction().await?;
         Self::fence(&mut tx, lease, true).await?;
-        let found: Option<Uuid> = sqlx::query_scalar("UPDATE background_jobs SET state='queued',available_at=clock_timestamp()+interval '1 minute',attempts=greatest(0,attempts-1),lease_token=NULL,lease_until=NULL,updated_at=clock_timestamp() WHERE id=$1 AND lease_until>clock_timestamp() RETURNING id").bind(lease.id).fetch_optional(&mut *tx).await.map_err(failed)?;
+        let found: Option<Uuid> = sqlx::query_scalar("UPDATE background_jobs SET state='queued',available_at=clock_timestamp()+($2::int * interval '1 millisecond'),attempts=greatest(0,attempts-1),lease_token=NULL,lease_until=NULL,updated_at=clock_timestamp() WHERE id=$1 AND lease_until>clock_timestamp() RETURNING id").bind(lease.id).bind(delay_ms as i32).fetch_optional(&mut *tx).await.map_err(failed)?;
         found.ok_or(Code::LeaseLost)?;
         tx.commit().await.map_err(failed)
     }
@@ -202,23 +210,39 @@ impl JobStore {
         F: FnOnce(String, Option<chrono::DateTime<chrono::Utc>>) -> Fut,
         Fut: Future<Output = Result<()>>,
     {
+        self.external_step_control(lease, step, policy, run).await
+    }
+    /// An expected deferral leaves the effect `started`; the same idempotency
+    /// key and stored deadline apply when a later lease resumes it.
+    pub async fn external_step_control<E, F, Fut>(
+        &self,
+        lease: &Lease,
+        step: &str,
+        policy: ExternalPolicy,
+        run: F,
+    ) -> std::result::Result<(), E>
+    where
+        E: From<Error>,
+        F: FnOnce(String, Option<chrono::DateTime<chrono::Utc>>) -> Fut,
+        Fut: Future<Output = std::result::Result<(), E>>,
+    {
         if !key(step) {
-            return Err(Code::InvalidInput.into());
+            return Err(Error::from(Code::InvalidInput).into());
         }
         let mode = policy.mode();
-        let mut tx = self.transaction().await?;
-        Self::fence(&mut tx, lease, true).await?;
-        let existing: Option<(String,String,Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as("SELECT mode,state,idempotency_until FROM background_job_steps WHERE job_id=$1 AND key=$2").bind(lease.id).bind(step).fetch_optional(&mut *tx).await.map_err(failed)?;
+        let mut tx = self.transaction().await.map_err(E::from)?;
+        Self::fence(&mut tx, lease, true).await.map_err(E::from)?;
+        let existing: Option<(String,String,Option<chrono::DateTime<chrono::Utc>>)> = sqlx::query_as("SELECT mode,state,idempotency_until FROM background_job_steps WHERE job_id=$1 AND key=$2").bind(lease.id).bind(step).fetch_optional(&mut *tx).await.map_err(failed).map_err(E::from)?;
         if let Some((old_mode, state, _)) = &existing {
             if old_mode != mode {
-                return Err(Code::IdentityConflict.into());
+                return Err(Error::from(Code::IdentityConflict).into());
             }
             if state == "completed" {
-                tx.commit().await.map_err(failed)?;
+                tx.commit().await.map_err(failed).map_err(E::from)?;
                 return Ok(());
             }
             if state == "started" && mode == "reconcile" {
-                return Err(Code::ReconciliationRequired.into());
+                return Err(Error::from(Code::ReconciliationRequired).into());
             }
         }
         let deadline = existing.and_then(|(_, _, date)| date).or(match policy {
@@ -230,15 +254,16 @@ impl JobStore {
                 .bind(deadline)
                 .fetch_one(&mut *tx)
                 .await
-                .map_err(failed)?;
+                .map_err(failed)
+                .map_err(E::from)?;
             if !safe {
-                return Err(Code::ReconciliationRequired.into());
+                return Err(Error::from(Code::ReconciliationRequired).into());
             }
         }
         sqlx::query("INSERT INTO background_job_steps(job_id,key,mode,state,idempotency_until) VALUES($1,$2,$3,'started',$4) ON CONFLICT(job_id,key) DO UPDATE SET state='started',idempotency_until=EXCLUDED.idempotency_until,updated_at=clock_timestamp()")
-            .bind(lease.id).bind(step).bind(mode).bind(deadline).execute(&mut *tx).await.map_err(failed)?;
-        Self::fence(&mut tx, lease, false).await?;
-        tx.commit().await.map_err(failed)?;
+            .bind(lease.id).bind(step).bind(mode).bind(deadline).execute(&mut *tx).await.map_err(failed).map_err(E::from)?;
+        Self::fence(&mut tx, lease, false).await.map_err(E::from)?;
+        tx.commit().await.map_err(failed).map_err(E::from)?;
         let key = format!(
             "forge-job-{}",
             forge_core::canonical::command_input_hash(
@@ -246,11 +271,11 @@ impl JobStore {
             )
         );
         run(key, deadline).await?;
-        let mut tx = self.transaction().await?;
-        Self::fence(&mut tx, lease, true).await?;
-        sqlx::query("UPDATE background_job_steps SET state='completed',result='null'::jsonb,updated_at=clock_timestamp() WHERE job_id=$1 AND key=$2").bind(lease.id).bind(step).execute(&mut *tx).await.map_err(failed)?;
-        Self::fence(&mut tx, lease, false).await?;
-        tx.commit().await.map_err(failed)
+        let mut tx = self.transaction().await.map_err(E::from)?;
+        Self::fence(&mut tx, lease, true).await.map_err(E::from)?;
+        sqlx::query("UPDATE background_job_steps SET state='completed',result='null'::jsonb,updated_at=clock_timestamp() WHERE job_id=$1 AND key=$2").bind(lease.id).bind(step).execute(&mut *tx).await.map_err(failed).map_err(E::from)?;
+        Self::fence(&mut tx, lease, false).await.map_err(E::from)?;
+        tx.commit().await.map_err(failed).map_err(E::from)
     }
     pub async fn complete(&self, lease: &Lease) -> Result<()> {
         let mut tx = self.transaction().await?;

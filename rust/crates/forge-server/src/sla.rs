@@ -57,27 +57,40 @@ where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<Value, Error>>,
 {
+    handle_named_scheduler(request, settings, "SLA_JOB_FAILED", run).await
+}
+/// A GET cron route reporting `{dispatched, processed, failed}` like the source.
+pub async fn handle_named_scheduler<F, Fut>(
+    request: Request,
+    settings: Option<&retention::Settings>,
+    code: &'static str,
+    run: F,
+) -> Response
+where
+    F: FnOnce() -> Fut,
+    Fut: Future<Output = Result<Value, Error>>,
+{
     if !retention::authorized(&request, settings) {
         return (StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response();
     }
     match run().await {
         Ok(result) => {
             let Some(results) = result["results"].as_array() else {
-                return failure();
+                return failure(code);
             };
             let failed = results
                 .iter()
                 .any(|r| !matches!(r["state"].as_str(), Some("completed" | "idle" | "deferred")));
             (if failed{StatusCode::SERVICE_UNAVAILABLE}else{StatusCode::OK},[(header::CACHE_CONTROL,"no-store")],Json(json!({"dispatched":result["dispatched"],"processed":results.len(),"failed":failed}))).into_response()
         }
-        Err(_) => failure(),
+        Err(_) => failure(code),
     }
 }
-fn failure() -> Response {
+fn failure(code: &str) -> Response {
     (
         StatusCode::SERVICE_UNAVAILABLE,
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"code":"SLA_JOB_FAILED"})),
+        Json(json!({ "code": code })),
     )
         .into_response()
 }
