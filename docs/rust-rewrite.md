@@ -4345,9 +4345,14 @@ not passes:
   verified, and relaunches were done by quitting through an Apple Event);
 - screenshots and screen recordings.
 
-React UI rendering in WKWebView waits for 4b. The fixture page stands in for
-it. The bundles under test were built before the build-year copyright was
-added, so they carry the static `Copyright © Forge`.
+React UI rendering in WKWebView has not been checked yet. The checks above
+used the fixture page in place of the React UI. 4b (#80) is now merged into
+this branch. With `FORGE_ACCEPTANCE_UI=react`, the harness has the Rust server
+serve `apps/forge/dist/spa` through `FORGE_SPA_DIR` and forwards every path to
+it, WebSocket upgrades included. The desktop CSP layer wraps the SPA fallback,
+so the React document gets the same policy. The bundles under test were built
+before the build-year copyright was added, so they carry the static
+`Copyright © Forge`.
 
 Workarounds in the harness only:
 
