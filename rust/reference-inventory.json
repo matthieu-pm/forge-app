@@ -38,8 +38,8 @@
     },
     {
       "area": "apps/forge/scripts",
-      "sourceFiles": 121,
-      "testFiles": 10
+      "sourceFiles": 122,
+      "testFiles": 11
     },
     {
       "area": "apps/forge/server",
