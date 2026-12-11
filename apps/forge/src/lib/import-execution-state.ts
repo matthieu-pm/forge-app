@@ -1,146 +1,46 @@
-import { createServerFn } from "@tanstack/react-start"
-import {
-  importChoiceSchema,
-  importCutoverSchema,
-  importFileRequestSchema,
-  importIdentitySchema,
-  importRequestSchema,
-} from "./import-execution-contract"
 import {
   serverCall,
   rustRequest,
   type CallData,
   type CallResult,
 } from "@/lib/server-transport/transport"
-
-async function context(data: { workspaceId: string; sessionId: string }) {
-  const [{ getRequest, setResponseHeader }, { requireSessionActor }, service] =
-    await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/adapters/auth/session-actor.server"),
-      import("@/application/imports/imports.server"),
-    ])
-  setResponseHeader("Cache-Control", "private, no-store")
-  const actor = await requireSessionActor(getRequest())
-  if (
-    actor.workspaceId !== data.workspaceId ||
-    actor.authentication.kind !== "session" ||
-    actor.authentication.sessionId !== data.sessionId
-  )
-    throw new Error("The active session changed. Reload before importing.")
-  return { actor, service }
-}
-const prepareLegacyImportOnStart = createServerFn({ method: "POST" })
-  .validator(importIdentitySchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.prepareImport(actor))
-  })
-export const prepareLegacyImport = serverCall(
-  prepareLegacyImportOnStart,
-  prepareLegacyImportOnRust
-)
-const loadLegacyImportsOnStart = createServerFn({ method: "GET" })
-  .validator(importIdentitySchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.readImports(actor))
-  })
-export const loadLegacyImports = serverCall(
-  loadLegacyImportsOnStart,
-  loadLegacyImportsOnRust
-)
-const executeLegacyImportOnStart = createServerFn({ method: "POST" })
-  .validator(importRequestSchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.runImportBatch(actor, data))
-  })
-export const executeLegacyImport = serverCall(
-  executeLegacyImportOnStart,
-  executeLegacyImportOnRust
-)
-const resolveLegacyImportOnStart = createServerFn({ method: "POST" })
-  .validator(importChoiceSchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.chooseImportConflict(actor, data))
-  })
-export const resolveLegacyImport = serverCall(
-  resolveLegacyImportOnStart,
-  resolveLegacyImportOnRust
-)
-const bindLegacyImportFileOnStart = createServerFn({ method: "POST" })
-  .validator(importFileRequestSchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.finalizeImportFile(actor, data))
-  })
-export const bindLegacyImportFile = serverCall(
-  bindLegacyImportFileOnStart,
-  bindLegacyImportFileOnRust
-)
-
-const retryLegacyImportOnStart = createServerFn({ method: "POST" })
-  .validator(importRequestSchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.retryImportRecords(actor, data))
-  })
-export const retryLegacyImport = serverCall(
-  retryLegacyImportOnStart,
-  retryLegacyImportOnRust
-)
-
-const loadLegacyImportOnStart = createServerFn({ method: "GET" })
-  .validator(importRequestSchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.readImport(actor, data.id))
-  })
-export const loadLegacyImport = serverCall(
-  loadLegacyImportOnStart,
-  loadLegacyImportOnRust
-)
-
-const pauseLegacyImportOnStart = createServerFn({ method: "POST" })
-  .validator(importRequestSchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.pauseAutomaticImport(actor, data))
-  })
-export const pauseLegacyImport = serverCall(
-  pauseLegacyImportOnStart,
-  pauseLegacyImportOnRust
-)
-
-const reconcileLegacyImportOnStart = createServerFn({ method: "POST" })
-  .validator(importCutoverSchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.cutoverImport(actor, data))
-  })
-export const reconcileLegacyImport = serverCall(
-  reconcileLegacyImportOnStart,
-  reconcileLegacyImportOnRust
-)
-
-const downloadLegacyImportReportOnStart = createServerFn({ method: "GET" })
-  .validator(importRequestSchema)
-  .handler(async ({ data }) => {
-    const { actor, service } = await context(data)
-    return JSON.stringify(await service.downloadImportReport(actor, data.id))
-  })
-export const downloadLegacyImportReport = serverCall(
-  downloadLegacyImportReportOnStart,
-  downloadLegacyImportReportOnRust
-)
+import type * as Start from "./import-execution-state.start"
+export const prepareLegacyImport = serverCall<
+  typeof Start.prepareLegacyImportOnStart
+>(prepareLegacyImportOnRust)
+export const loadLegacyImports = serverCall<
+  typeof Start.loadLegacyImportsOnStart
+>(loadLegacyImportsOnRust)
+export const executeLegacyImport = serverCall<
+  typeof Start.executeLegacyImportOnStart
+>(executeLegacyImportOnRust)
+export const resolveLegacyImport = serverCall<
+  typeof Start.resolveLegacyImportOnStart
+>(resolveLegacyImportOnRust)
+export const bindLegacyImportFile = serverCall<
+  typeof Start.bindLegacyImportFileOnStart
+>(bindLegacyImportFileOnRust)
+export const retryLegacyImport = serverCall<
+  typeof Start.retryLegacyImportOnStart
+>(retryLegacyImportOnRust)
+export const loadLegacyImport = serverCall<
+  typeof Start.loadLegacyImportOnStart
+>(loadLegacyImportOnRust)
+export const pauseLegacyImport = serverCall<
+  typeof Start.pauseLegacyImportOnStart
+>(pauseLegacyImportOnRust)
+export const reconcileLegacyImport = serverCall<
+  typeof Start.reconcileLegacyImportOnStart
+>(reconcileLegacyImportOnRust)
+export const downloadLegacyImportReport = serverCall<
+  typeof Start.downloadLegacyImportReportOnStart
+>(downloadLegacyImportReportOnRust)
 
 async function prepareLegacyImportOnRust({
   data,
 }: {
-  data: CallData<typeof prepareLegacyImportOnStart>
-}): Promise<CallResult<typeof prepareLegacyImportOnStart>> {
+  data: CallData<typeof Start.prepareLegacyImportOnStart>
+}): Promise<CallResult<typeof Start.prepareLegacyImportOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports/prepare", { body: data })
   )
@@ -149,8 +49,8 @@ async function prepareLegacyImportOnRust({
 async function loadLegacyImportsOnRust({
   data,
 }: {
-  data: CallData<typeof loadLegacyImportsOnStart>
-}): Promise<CallResult<typeof loadLegacyImportsOnStart>> {
+  data: CallData<typeof Start.loadLegacyImportsOnStart>
+}): Promise<CallResult<typeof Start.loadLegacyImportsOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports", { body: data })
   )
@@ -159,8 +59,8 @@ async function loadLegacyImportsOnRust({
 async function executeLegacyImportOnRust({
   data,
 }: {
-  data: CallData<typeof executeLegacyImportOnStart>
-}): Promise<CallResult<typeof executeLegacyImportOnStart>> {
+  data: CallData<typeof Start.executeLegacyImportOnStart>
+}): Promise<CallResult<typeof Start.executeLegacyImportOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports/batch", { body: data })
   )
@@ -169,8 +69,8 @@ async function executeLegacyImportOnRust({
 async function resolveLegacyImportOnRust({
   data,
 }: {
-  data: CallData<typeof resolveLegacyImportOnStart>
-}): Promise<CallResult<typeof resolveLegacyImportOnStart>> {
+  data: CallData<typeof Start.resolveLegacyImportOnStart>
+}): Promise<CallResult<typeof Start.resolveLegacyImportOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports/choose", { body: data })
   )
@@ -179,8 +79,8 @@ async function resolveLegacyImportOnRust({
 async function bindLegacyImportFileOnRust({
   data,
 }: {
-  data: CallData<typeof bindLegacyImportFileOnStart>
-}): Promise<CallResult<typeof bindLegacyImportFileOnStart>> {
+  data: CallData<typeof Start.bindLegacyImportFileOnStart>
+}): Promise<CallResult<typeof Start.bindLegacyImportFileOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports/file", { body: data })
   )
@@ -189,8 +89,8 @@ async function bindLegacyImportFileOnRust({
 async function retryLegacyImportOnRust({
   data,
 }: {
-  data: CallData<typeof retryLegacyImportOnStart>
-}): Promise<CallResult<typeof retryLegacyImportOnStart>> {
+  data: CallData<typeof Start.retryLegacyImportOnStart>
+}): Promise<CallResult<typeof Start.retryLegacyImportOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports/retry", { body: data })
   )
@@ -199,8 +99,8 @@ async function retryLegacyImportOnRust({
 async function loadLegacyImportOnRust({
   data,
 }: {
-  data: CallData<typeof loadLegacyImportOnStart>
-}): Promise<CallResult<typeof loadLegacyImportOnStart>> {
+  data: CallData<typeof Start.loadLegacyImportOnStart>
+}): Promise<CallResult<typeof Start.loadLegacyImportOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports/read", { body: data })
   )
@@ -209,8 +109,8 @@ async function loadLegacyImportOnRust({
 async function pauseLegacyImportOnRust({
   data,
 }: {
-  data: CallData<typeof pauseLegacyImportOnStart>
-}): Promise<CallResult<typeof pauseLegacyImportOnStart>> {
+  data: CallData<typeof Start.pauseLegacyImportOnStart>
+}): Promise<CallResult<typeof Start.pauseLegacyImportOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports/pause", { body: data })
   )
@@ -219,8 +119,8 @@ async function pauseLegacyImportOnRust({
 async function reconcileLegacyImportOnRust({
   data,
 }: {
-  data: CallData<typeof reconcileLegacyImportOnStart>
-}): Promise<CallResult<typeof reconcileLegacyImportOnStart>> {
+  data: CallData<typeof Start.reconcileLegacyImportOnStart>
+}): Promise<CallResult<typeof Start.reconcileLegacyImportOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports/cutover", { body: data })
   )
@@ -229,8 +129,8 @@ async function reconcileLegacyImportOnRust({
 async function downloadLegacyImportReportOnRust({
   data,
 }: {
-  data: CallData<typeof downloadLegacyImportReportOnStart>
-}): Promise<CallResult<typeof downloadLegacyImportReportOnStart>> {
+  data: CallData<typeof Start.downloadLegacyImportReportOnStart>
+}): Promise<CallResult<typeof Start.downloadLegacyImportReportOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/imports/report", { body: data })
   )

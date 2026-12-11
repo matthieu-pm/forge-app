@@ -1,85 +1,25 @@
-import { createServerFn } from "@tanstack/react-start"
-import {
-  browserChangeRelationshipSchema,
-  browserRelationshipQuerySchema,
-  browserRelationshipSearchSchema,
-} from "./issue-relationship-contract"
 import {
   serverCall,
   rustRequest,
   type CallData,
   type CallResult,
 } from "@/lib/server-transport/transport"
-
-async function relationshipActor(identity: {
-  workspaceId: string
-  sessionId: string
-}) {
-  const [{ getRequest, setResponseHeader }, { requireSessionActor }] =
-    await Promise.all([
-      import("@tanstack/react-start/server"),
-      import("@/adapters/auth/session-actor.server"),
-    ])
-  setResponseHeader("Cache-Control", "private, no-store")
-  const actor = await requireSessionActor(getRequest())
-  if (
-    actor.workspaceId !== identity.workspaceId ||
-    actor.authentication.kind !== "session" ||
-    actor.authentication.sessionId !== identity.sessionId
-  )
-    throw new Error(
-      "The active session changed. Reload before editing relationships."
-    )
-  return actor
-}
-
-const loadIssueRelationshipsOnStart = createServerFn({ method: "GET" })
-  .validator(browserRelationshipQuerySchema)
-  .handler(async ({ data }) => {
-    const actor = await relationshipActor(data)
-    const { readIssueRelationships } =
-      await import("@/application/issues/issue-relationships.server")
-    const { workspaceId: _w, sessionId: _s, ...input } = data
-    return JSON.stringify(await readIssueRelationships(actor, input))
-  })
-export const loadIssueRelationships = serverCall(
-  loadIssueRelationshipsOnStart,
-  loadIssueRelationshipsOnRust
-)
-
-const persistIssueRelationshipOnStart = createServerFn({ method: "POST" })
-  .validator(browserChangeRelationshipSchema)
-  .handler(async ({ data }) => {
-    const actor = await relationshipActor(data)
-    const { changeIssueRelationship } =
-      await import("@/application/issues/issue-relationships.server")
-    const { workspaceId: _w, sessionId: _s, ...input } = data
-    return JSON.stringify(await changeIssueRelationship(actor, input))
-  })
-export const persistIssueRelationship = serverCall(
-  persistIssueRelationshipOnStart,
-  persistIssueRelationshipOnRust
-)
-
-const searchIssueRelationshipsOnStart = createServerFn({ method: "GET" })
-  .validator(browserRelationshipSearchSchema)
-  .handler(async ({ data }) => {
-    const actor = await relationshipActor(data)
-    const { searchRelationshipIssues } =
-      await import("@/application/issues/issue-relationships.server")
-    const { workspaceId: _w, sessionId: _s, ...input } = data
-    return JSON.stringify(await searchRelationshipIssues(actor, input))
-  })
-export const searchIssueRelationships = serverCall(
-  searchIssueRelationshipsOnStart,
-  searchIssueRelationshipsOnRust
-)
+import type * as Start from "./issue-relationship-state.start"
+export const loadIssueRelationships = serverCall<
+  typeof Start.loadIssueRelationshipsOnStart
+>(loadIssueRelationshipsOnRust)
+export const persistIssueRelationship = serverCall<
+  typeof Start.persistIssueRelationshipOnStart
+>(persistIssueRelationshipOnRust)
+export const searchIssueRelationships = serverCall<
+  typeof Start.searchIssueRelationshipsOnStart
+>(searchIssueRelationshipsOnRust)
 
 async function loadIssueRelationshipsOnRust({
   data,
 }: {
-  data: CallData<typeof loadIssueRelationshipsOnStart>
-}): Promise<CallResult<typeof loadIssueRelationshipsOnStart>> {
+  data: CallData<typeof Start.loadIssueRelationshipsOnStart>
+}): Promise<CallResult<typeof Start.loadIssueRelationshipsOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/issues/relationships", {
       body: data,
@@ -90,8 +30,8 @@ async function loadIssueRelationshipsOnRust({
 async function persistIssueRelationshipOnRust({
   data,
 }: {
-  data: CallData<typeof persistIssueRelationshipOnStart>
-}): Promise<CallResult<typeof persistIssueRelationshipOnStart>> {
+  data: CallData<typeof Start.persistIssueRelationshipOnStart>
+}): Promise<CallResult<typeof Start.persistIssueRelationshipOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/issues/relationship", {
       body: data,
@@ -102,8 +42,8 @@ async function persistIssueRelationshipOnRust({
 async function searchIssueRelationshipsOnRust({
   data,
 }: {
-  data: CallData<typeof searchIssueRelationshipsOnStart>
-}): Promise<CallResult<typeof searchIssueRelationshipsOnStart>> {
+  data: CallData<typeof Start.searchIssueRelationshipsOnStart>
+}): Promise<CallResult<typeof Start.searchIssueRelationshipsOnStart>> {
   return JSON.stringify(
     await rustRequest("POST", "/api/workspace/issues/relationship-search", {
       body: data,

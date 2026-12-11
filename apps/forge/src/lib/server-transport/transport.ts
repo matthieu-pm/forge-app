@@ -130,17 +130,44 @@ export type CallResult<Call extends (...args: Array<any>) => unknown> = Awaited<
   ReturnType<Call>
 >
 
+type ServerCallFunction = (...args: Array<any>) => Promise<any>
+
+const startCalls = new WeakMap<ServerCallFunction, ServerCallFunction>()
+
 /**
  * Keeps a server call's exported shape while choosing its transport per call.
- * The Rust implementation must accept and return exactly what the server
- * function does, so consumers cannot observe which backend answered.
+ * `Call` is the TanStack Start server function type. The Rust implementation
+ * must accept and return exactly what it does, so consumers cannot observe
+ * which backend answered. The Start function itself lives in a `*.start.ts`
+ * companion that only the Start build imports (see `provideStart`), so the
+ * standalone SPA bundle never contains it.
  */
-export function serverCall<Call extends (...args: Array<any>) => Promise<any>>(
-  start: Call,
+export function serverCall<Call extends ServerCallFunction>(
   rust: (...args: Parameters<Call>) => Promise<CallResult<Call>>
 ): Call {
-  return ((...args: Parameters<Call>) =>
-    serverTransport() === "rust" ? rust(...args) : start(...args)) as Call
+  const call = ((...args: Parameters<Call>) => {
+    if (serverTransport() === "rust") return rust(...args)
+    const start = startCalls.get(call)
+    if (!start)
+      return Promise.reject(
+        new Error(
+          "This server call has no TanStack Start implementation in this build."
+        )
+      )
+    return start(...args)
+  }) as Call
+  return call
+}
+
+/**
+ * Registers the TanStack Start server function behind a `serverCall`. Only
+ * `*.start.ts` companions call this, and only the Start router imports them.
+ */
+export function provideStart<Call extends ServerCallFunction>(
+  call: Call,
+  start: NoInfer<Call>
+) {
+  startCalls.set(call, start)
 }
 
 /** The `data` argument a server function call was given. */
