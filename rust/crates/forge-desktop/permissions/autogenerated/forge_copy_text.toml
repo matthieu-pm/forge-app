@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-forge-copy-text"
+description = "Enables the forge_copy_text command without any pre-configured scope."
+commands.allow = ["forge_copy_text"]
+
+[[permission]]
+identifier = "deny-forge-copy-text"
+description = "Denies the forge_copy_text command without any pre-configured scope."
+commands.deny = ["forge_copy_text"]
