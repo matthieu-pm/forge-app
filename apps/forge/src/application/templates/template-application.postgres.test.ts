@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import type { Actor } from "@/application/actor"
 import type { TemplateDraft } from "@/lib/template-contract"
@@ -32,10 +32,7 @@ describe.skipIf(!file)(
       const { connection, applicationConnection } = JSON.parse(
         readFileSync(file!, "utf8")
       )
-      const target = {
-        environment: "template-acceptance",
-        ...DATABASE_TARGETS["template-acceptance"],
-      } as const
+      const target = isolatedTestTarget("template-acceptance", connection)
       assertMigrationTarget(connection, target)
       assertMigrationTarget(
         applicationConnection.replace("-pooler.", "."),

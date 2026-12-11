@@ -5,7 +5,7 @@ import { Pool, neonConfig } from "@neondatabase/serverless"
 import { put as directPut } from "@vercel/blob/client"
 import { put as fixturePut } from "@vercel/blob"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import { STAGING } from "../../../../../packages/environment/staging-environment"
 import type { Actor } from "@/application/actor"
@@ -52,10 +52,10 @@ describe.skipIf(!credentialsFile)(
     }
     beforeAll(async () => {
       const credentials = JSON.parse(readFileSync(credentialsFile!, "utf8"))
-      const target = {
-        environment: "file-storage-acceptance" as const,
-        ...DATABASE_TARGETS["file-storage-acceptance"],
-      }
+      const target = isolatedTestTarget(
+        "file-storage-acceptance",
+        credentials.connection
+      )
       assertMigrationTarget(credentials.connection, target)
       expect(new URL(credentials.applicationConnection).username).toBe(
         "forge_staging_web"
