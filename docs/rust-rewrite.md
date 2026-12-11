@@ -120,7 +120,7 @@ gate pass.
 | 4a | Existing React server-call adapters and missing Rust feature contracts | Passed |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
 | 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Passed |
-| 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Pending |
+| 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Implemented; full gate pending integration run |
 | 4e1 | Desktop release, update and operator routes | Implemented; full gate pending integration run |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Pending |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
@@ -3973,3 +3973,135 @@ passed on `691966f`). All ran on a quiet machine and exited 0:
 
 The full `bun run rewrite:verify` was not run here. At the orchestrator's
 request, it belongs to the next integration run.
+
+### Milestone 4d
+
+The Tauri host now signs in through the system browser, restores the session at
+startup, and runs the local Codex CLI. Both sit behind the same `ForgeHost` /
+`window.forgeDesktop` commands as 4c. The runtime now advertises `browser-auth`
+and `local-agent-runtimes`, so the React UI uses the desktop sign-in and local
+ChatGPT runs as it does under Electron.
+
+- `src/auth` ports `desktop-auth.ts` and the `@better-auth/electron` main-process
+  client. `begin` opens `/auth/desktop` with a 16-character state and a padded
+  S256 challenge. A `com.forge.desktop://auth/callback#token=…` link (through
+  `RunEvent::Opened`) or a pasted connection code is redeemed at
+  `/api/auth/electron/token`. The request sends the stored cookies,
+  `electron-origin: com.forge.desktop:/` and `x-skip-oauth-proxy`. The cookie jar
+  keeps Electron's JSON format and Set-Cookie rules, including a zero `Max-Age`
+  falling back to `Expires`. It is stored in the Keychain (`forge.cookie`, one
+  generic-password service per bundle identifier) instead of `safeStorage`.
+- `auth-ready` goes to the initiating window while it exists, otherwise to the
+  focused one. `adopt` checks `/api/auth/get-session`, replaces only
+  `better-auth.*` / `__Secure-better-auth.*` cookies in the WKWebView store
+  (host-only, HttpOnly, SameSite=Lax), and returns `returnTo` only to the
+  initiating window. Before the first window loads its route, the host restores
+  the stored session into the cookie store, without network access. Sign-out
+  clears the jar before the request, so it succeeds offline. Server errors are
+  sent to the focused window as `auth-error`.
+- The renderer and native requests use the user agent `… Forge-Desktop/<version>`.
+  `host-platform.ts` uses it to recognize the desktop host before the bridge
+  answers. The account sessions list shows it as "Forge Desktop".
+- `src/codex` ports `model-broker`:
+  - `discovery`: the same trusted locations and ownership/permission checks, and
+    a minimal environment.
+  - `process`: a JSON-lines child in its own process group. It stops with
+    SIGTERM to the group, then SIGKILL after 2 s. Limits: 15 s requests,
+    1,000,000-byte lines, 20 invalid lines.
+  - `app_server`: read-only turns, user-reviewed approvals and the three Forge
+    read tools.
+  - `chatgpt`: the loopback OAuth/OIDC plan connection. The profile is in the
+    Keychain; the registration and host id are 0600 files.
+  - `broker`: one app-server for all runs. Events go only to the window that
+    started the run. Approvals (5 min) and tool calls (60 s) have host-issued
+    ids, belong to one run and are consumed on first use. Attachments are
+    written as 0400 files in a 0700 `agent-runs/<runId>` directory.
+  `RunEvent::Exit` stops the process group before the host exits.
+
+Parity table:
+
+| Electron behavior | Tauri implementation | Test |
+| --- | --- | --- |
+| `requestAuth`: state, padded verifier and challenge, `/auth/desktop` query order | `protocol::Transaction`, `authorization_url` | `desktop-auth-contract.test.ts` (Electron client); `auth::protocol::tests`; `auth::tests` |
+| `authenticate`: `decodeURIComponent`, base64url payload, one-shot verifier, request body and headers | `BrowserAuth::authenticate`, `fetch` | Shared fixture `desktop-auth-contract.json` in both languages; `auth::tests` against a fake of the Rust 1d endpoints |
+| `getSetCookie` / `getCookie` / `hasBetterAuthCookies` jar | `auth::cookies` | Shared fixture merges; `auth::cookies::tests` |
+| `replaceRendererAuthCookies` on adopt, restore and sign-out | `RendererCookies` over `Webview::cookies` / `set_cookie` / `delete_cookie` | `auth::tests`; `ipc_tests` through the ACL |
+| Initiating-window binding of `auth-ready` and `returnTo` | Pending window label; `HostWindows::has_window` | `auth::tests`; `ipc_tests::signs_in_adopts_and_signs_out_through_the_bridge` |
+| Startup `restore`; offline `signOut` | `create_prepared` restores before the first load; jar cleared before the request | `auth::tests` restart and offline cases |
+| Callback deep links | `RunEvent::Opened` → `handle_opened_url` | `ipc_tests::routes_authorization_callbacks_and_product_links_opened_by_macos` |
+| CLI discovery and sanitized environment | `codex::discovery` | `codex::discovery::tests` |
+| Process supervision, group kill, protocol limits | `codex::process` | `codex::tests` with a fake `codex` script: crash, oversized, invalid, silent, group cleanup |
+| App-server requests, model list, plan token restart | `codex::app_server` | `codex::tests` |
+| Broker: run binding, approvals, tool calls, cancel, abandoned tool calls, attachments | `codex::broker` | `codex::tests`; `ipc_tests::runs_codex_for_the_starting_window_and_stops_it_on_quit` |
+| Event normalization | `codex::normalizer` | `codex::normalizer::tests` |
+| ChatGPT plan OAuth | `codex::chatgpt` | Unit tests for registration, model parsing and token rules; the live flow is not run |
+
+Differences from Electron:
+
+- Intentional deviation from strict parity, decided by the user: the Tauri
+  host accepts both callback links and the pasted connection code. Electron
+  never handles `com.forge.desktop` callback links: `setupMain` is called with
+  `csp: false` and no `scheme: true`, so `registerProtocolScheme` never runs,
+  and only the pasted code completes sign-in. A callback link gets the same
+  checks as a pasted code:
+  - PKCE: the code is redeemed only with the S256 verifier the host generated
+    for that request, and the server checks it against the challenge.
+  - Single use: each `begin` clears earlier verifiers, and a verifier is
+    removed on its first use. The server also consumes its ticket. A replayed
+    or unsolicited callback finds no verifier and is rejected without a
+    request.
+  - Window binding: `auth-ready` and `returnTo` go only to the window that
+    started the request.
+  - Only the build's own scheme and the exact `auth/callback` path with a
+    `#token=` fragment are accepted. A release build ignores `.dev` links.
+- Unbundled development binaries cannot own a URL scheme on macOS. Development
+  builds use the pasted connection code, as Electron development did. The `.dev`
+  scheme needs a bundled build (4e).
+- After a crash, the app-server is re-initialized when it restarts. Electron
+  restarts the process without re-sending `initialize`.
+- On quit, the host waits up to the 2 s grace period and then sends SIGKILL to
+  the group. Electron's escalation timer is unref'd and does not run at exit.
+- When no window is focused, auth errors from callback links go to the first
+  window, as other focused-window events do in 4c.
+- Not ported because nothing reads them: the `user-image://` proxy and the
+  `get-session` local cache.
+
+Verification ran with the integration branch merged at `691966f`. The commit sits
+on `89bc313`, which since then only changes `forge-store` (not a `forge-desktop`
+dependency) and the documentation. The full `rewrite:verify` gate was not run
+here; it is left to the integration run.
+
+- `cargo test -p forge-desktop`: 88 tests pass, 42 of them new: auth 18,
+  Codex 20 and IPC 4. The new IPC tests use the real `BrowserAuth` and
+  `CodexBroker` through the generated ACL. They cover sign-in with a pasted
+  code, adoption and offline sign-out; callback links from `RunEvent::Opened`;
+  and a Codex run that stays with its window, rejects another run's approval
+  and stops its process group on quit. The suite passed twice in a row.
+  Logs: `.forge/rust-rewrite/milestone-4d-tests-1.log` and `-2.log` (exit 0).
+- The Codex tests run a fake `codex` shell script under `target/`. It starts a
+  `sleep` helper the way the CLI starts its own helpers. No real account,
+  ChatGPT or Codex CLI is used.
+- `desktop-auth-contract.test.ts` runs Electron's `setupDesktopAuth` with the real
+  `@better-auth/electron` client (5 tests). `vitest.config.ts` now inlines that
+  package so `vi.mock("electron")` reaches it. The 19 Electron, host and
+  session-display test files pass, 88 tests. Log:
+  `.forge/rust-rewrite/milestone-4d-vitest.log` (exit 0).
+- Mutation checks, both reverted. Changing one jar value in the shared fixture
+  fails both the JavaScript and the Rust contract test. Signalling only the
+  child instead of its process group fails both cleanup tests: the helper
+  outlives quit.
+- The 36 source-fixture `--check` steps of the gate pass, after regenerating
+  `rust/reference-inventory.json` for the new Electron test file. Log:
+  `milestone-4d-source-checks.log` (empty: no failures).
+- `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked
+  -- -D warnings` pass. Logs: `milestone-4d-fmt.log`, `milestone-4d-clippy.log`
+  (exit 0). `bun run typecheck --force` passes 3 of 3 tasks
+  (`milestone-4d-typecheck.log`, exit 0).
+- Tauri release build, `FORGE_DESKTOP_APP_ORIGIN=https://app.forge.example bun
+  run desktop:tauri:build`, built `target/release/Forge` (exit 0, 155 s). The
+  binary contains the fixture origin and `Forge-Desktop/`, and no development
+  origin. Log: `.forge/rust-rewrite/milestone-4d-tauri-build.log`. Nothing was
+  bundled, launched, signed, notarized or published.
+- Not run: the full gate, packaged acceptance (4e), a live browser sign-in
+  against a deployed origin, the live ChatGPT plan OAuth flow, and a real Codex
+  CLI.

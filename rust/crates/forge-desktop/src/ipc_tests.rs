@@ -11,8 +11,8 @@ use tauri::webview::InvokeRequest;
 use tauri::{App, Listener, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::bridge::{
-    Bridge, BridgeError, LocalAgentSink, LocalRuntimes, NativeEffects, NoUpdates, UnavailableAuth,
-    UnavailableLocalRuntimes,
+    Bridge, BridgeError, DesktopAuth, LocalAgentSink, LocalRuntimes, NativeEffects, NoUpdates,
+    UnavailableAuth, UnavailableLocalRuntimes,
 };
 use crate::command_names::COMMANDS;
 use crate::contract::{
@@ -22,7 +22,10 @@ use crate::contract::{
 use crate::events::HOST_EVENT;
 use crate::window_state::WindowStateStore;
 use crate::windows::{WindowEnvironment, WindowManager};
-use crate::{PendingRoutes, application_capability, forge_command_handler, handle_deep_link};
+use crate::{
+    AuthCallbacks, PendingRoutes, application_capability, forge_command_handler, handle_deep_link,
+    handle_opened_url,
+};
 
 const ORIGIN: &str = "https://forge.example";
 const RUN: &str = "00000000-0000-4000-8000-000000000010";
@@ -64,7 +67,7 @@ impl NativeEffects for RecordingEffects {
     }
 }
 
-/// Emits one event through the sink, as the 4d Codex broker will.
+/// Emits one event through the sink, standing in for the Codex broker.
 struct EchoRuntimes;
 
 #[async_trait]
@@ -113,6 +116,13 @@ impl Drop for Harness {
 }
 
 fn harness_with(runtimes: Arc<dyn LocalRuntimes>) -> Harness {
+    harness_with_auth(|_| Arc::new(UnavailableAuth), runtimes)
+}
+
+fn harness_with_auth(
+    auth: impl FnOnce(Arc<WindowManager<MockRuntime>>) -> Arc<dyn DesktopAuth>,
+    runtimes: Arc<dyn LocalRuntimes>,
+) -> Harness {
     let app = mock_builder()
         .manage(PendingRoutes::default())
         .invoke_handler(forge_command_handler!())
@@ -134,6 +144,7 @@ fn harness_with(runtimes: Arc<dyn LocalRuntimes>) -> Harness {
             work_areas: Arc::new(Vec::new),
             // Vibrancy needs a real NSWindow; the mock runtime has none.
             vibrancy: false,
+            user_agent: None,
         },
     );
     let effects = Arc::new(RecordingEffects::default());
@@ -142,7 +153,7 @@ fn harness_with(runtimes: Arc<dyn LocalRuntimes>) -> Harness {
         host_version: "0.1.0".into(),
         effects: effects.clone(),
         windows: windows.clone(),
-        auth: Arc::new(UnavailableAuth),
+        auth: auth(windows.clone()),
         runtimes,
         updates: Arc::new(NoUpdates),
     });
@@ -411,7 +422,7 @@ fn opens_new_windows_on_canonical_routes() {
 }
 
 #[test]
-fn keeps_browser_auth_for_milestone_4d_while_validating_now() {
+fn a_host_without_browser_auth_still_validates_its_input() {
     let harness = harness();
     let window = harness.windows.create("/").unwrap();
     let invalid = error_text(invoke(
@@ -565,4 +576,291 @@ fn sends_menu_commands_to_the_focused_window_only() {
     );
     assert_eq!(harness.effects.calls(), ["external https://forge.example/"]);
     assert!(harness.opened.lock().unwrap().is_empty());
+}
+
+/// Polls for an effect of an asynchronous command or child process.
+fn wait_for(what: &str, condition: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !condition() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for {what}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+struct BrowserSignIn {
+    server: Arc<crate::auth::tests::FakeServer>,
+    renderer: Arc<crate::auth::tests::FakeRenderer>,
+    opened: Arc<Mutex<Vec<String>>>,
+}
+
+impl BrowserSignIn {
+    fn new() -> Self {
+        Self {
+            server: Arc::default(),
+            renderer: Arc::default(),
+            opened: Arc::default(),
+        }
+    }
+
+    fn auth(&self, windows: Arc<WindowManager<MockRuntime>>) -> Arc<dyn DesktopAuth> {
+        self.browser_auth(windows)
+    }
+
+    fn browser_auth(
+        &self,
+        windows: Arc<WindowManager<MockRuntime>>,
+    ) -> Arc<crate::auth::BrowserAuth> {
+        let opened = Arc::clone(&self.opened);
+        Arc::new(
+            crate::auth::BrowserAuth::new(crate::auth::AuthEnvironment {
+                app_origin: ORIGIN.into(),
+                scheme: crate::auth::protocol::DESKTOP_AUTH_SCHEME,
+                user_agent: crate::host_user_agent("0.1.0"),
+                http: self.server.clone(),
+                secrets: Arc::new(crate::secrets::MemorySecrets::default()),
+                renderer: self.renderer.clone(),
+                windows,
+                open_browser: Arc::new(move |url: &str| {
+                    opened.lock().unwrap().push(url.to_string());
+                    Ok(())
+                }),
+                now: Arc::new(chrono::Utc::now),
+            })
+            .unwrap(),
+        )
+    }
+
+    /// The code the browser page hands back for the last opened request.
+    fn browser_code(&self) -> String {
+        let opened = self.opened.lock().unwrap().last().cloned().unwrap();
+        let url = url::Url::parse(&opened).unwrap();
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
+        self.server.issue(&query["state"], &query["code_challenge"])
+    }
+}
+
+#[test]
+fn signs_in_adopts_and_signs_out_through_the_bridge() {
+    let sign_in = BrowserSignIn::new();
+    let harness = harness_with_auth(
+        |windows| sign_in.auth(windows),
+        Arc::new(UnavailableLocalRuntimes),
+    );
+    let initiator = harness.windows.create("/login").unwrap();
+    let other = harness.windows.create("/").unwrap();
+    let (initiator_events, other_events) = (record_events(&initiator), record_events(&other));
+
+    let runtime = invoke(&initiator, "forge_get_runtime", json!({})).unwrap();
+    assert_eq!(runtime["capabilities"][0], "browser-auth");
+
+    assert_eq!(
+        invoke(
+            &initiator,
+            "forge_begin_auth",
+            json!({ "input": { "returnTo": "/inbox" } })
+        )
+        .unwrap(),
+        Value::Null
+    );
+    // Manual connection-code entry from the initiating window.
+    let code = sign_in.browser_code();
+    assert_eq!(
+        invoke(
+            &initiator,
+            "forge_complete_auth",
+            json!({ "input": { "token": code } })
+        )
+        .unwrap(),
+        Value::Null
+    );
+    assert_eq!(
+        *initiator_events.lock().unwrap(),
+        [json!({ "type": "auth-ready" })]
+    );
+    assert!(other_events.lock().unwrap().is_empty());
+
+    assert_eq!(
+        invoke(&initiator, "forge_adopt_auth_session", json!({})).unwrap(),
+        json!({ "returnTo": "/inbox" })
+    );
+    assert!(
+        sign_in
+            .renderer
+            .cookies()
+            .contains_key(crate::auth::tests::SESSION_COOKIE)
+    );
+    assert_eq!(
+        *other_events.lock().unwrap(),
+        [json!({ "type": "auth-session-adopted", "returnTo": "/" })]
+    );
+
+    sign_in
+        .server
+        .offline
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        invoke(&other, "forge_sign_out", json!({})).unwrap(),
+        Value::Null
+    );
+    assert!(sign_in.renderer.cookies().is_empty());
+    assert_eq!(
+        initiator_events.lock().unwrap().last().unwrap(),
+        &json!({ "type": "auth-signed-out" })
+    );
+    sign_in
+        .server
+        .offline
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(
+        error_text(invoke(&initiator, "forge_adopt_auth_session", json!({}))),
+        "The desktop authentication session is not valid."
+    );
+}
+
+#[test]
+fn rejects_a_connection_code_without_a_pending_request() {
+    let sign_in = BrowserSignIn::new();
+    let harness = harness_with_auth(
+        |windows| sign_in.auth(windows),
+        Arc::new(UnavailableLocalRuntimes),
+    );
+    let window = harness.windows.create("/login").unwrap();
+    assert_eq!(
+        error_text(invoke(
+            &window,
+            "forge_complete_auth",
+            json!({ "input": { "token": "abc" } })
+        )),
+        "Code verifier not found."
+    );
+}
+
+#[test]
+fn runs_codex_for_the_starting_window_and_stops_it_on_quit() {
+    let codex = crate::codex::tests::FakeCodex::new();
+    let broker = Arc::new(crate::codex::tests::fake_broker(
+        &codex,
+        crate::codex::process::ProcessOptions::default(),
+        Arc::new(std::sync::atomic::AtomicI64::new(1_796_947_200_000)),
+    ));
+    let harness = harness_with(broker.clone());
+    let starter = harness.windows.create("/agent").unwrap();
+    let other = harness.windows.create("/inbox").unwrap();
+    let (starter_events, other_events) = (record_events(&starter), record_events(&other));
+
+    let listed = invoke(&starter, "forge_list_local_runtimes", json!({})).unwrap();
+    assert_eq!(listed[0]["status"], "ready");
+
+    let started = invoke(
+        &starter,
+        "forge_start_local_runtime_run",
+        sample_body("forge_start_local_runtime_run"),
+    )
+    .unwrap();
+    assert_eq!(
+        started,
+        json!({ "runtimeSessionId": "thread-1", "runtimeRunId": "turn-1" })
+    );
+    let approval = || {
+        starter_events.lock().unwrap().iter().find_map(|event| {
+            let message = &event["message"];
+            (message["event"]["type"] == "approval.requested").then(|| {
+                message["event"]["payload"]["approvalId"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+        })
+    };
+    wait_for("the approval request", || approval().is_some());
+    let approval_id = approval().unwrap();
+    assert!(other_events.lock().unwrap().is_empty());
+
+    // Another run cannot answer this run's approval, and the id is spent.
+    let foreign =
+        json!({ "input": { "runId": OTHER, "approvalId": approval_id, "decision": "approved" } });
+    assert_eq!(
+        error_text(invoke(
+            &starter,
+            "forge_resolve_local_runtime_approval",
+            foreign
+        )),
+        "The local runtime approval is invalid or expired."
+    );
+
+    assert_eq!(
+        invoke(
+            &starter,
+            "forge_cancel_local_runtime_run",
+            json!({ "input": RUN })
+        )
+        .unwrap(),
+        Value::Null
+    );
+    wait_for("the cancellation", || {
+        starter_events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| event["message"]["event"]["type"] == "run.cancelled")
+    });
+    assert!(other_events.lock().unwrap().is_empty());
+
+    let pid = broker.runtime_pid().unwrap();
+    let helper = codex.helper_pids()[0];
+    harness.app.state::<Bridge>().runtimes.stop();
+    wait_for("the helper to exit", || !crate::codex::tests::alive(helper));
+    wait_for("the runtime to exit", || !crate::codex::tests::alive(pid));
+}
+
+#[test]
+fn routes_authorization_callbacks_and_product_links_opened_by_macos() {
+    let sign_in = BrowserSignIn::new();
+    let mut created = None;
+    let harness = harness_with_auth(
+        |windows| {
+            let auth = sign_in.browser_auth(windows);
+            created = Some(Arc::clone(&auth));
+            auth as Arc<dyn DesktopAuth>
+        },
+        Arc::new(UnavailableLocalRuntimes),
+    );
+    harness.app.manage(AuthCallbacks(created.unwrap()));
+    let window = harness.windows.create("/login").unwrap();
+    let events = record_events(&window);
+
+    invoke(
+        &window,
+        "forge_begin_auth",
+        json!({ "input": { "returnTo": "/inbox" } }),
+    )
+    .unwrap();
+    let callback = format!(
+        "com.forge.desktop://auth/callback#token={}",
+        sign_in.browser_code()
+    );
+    handle_opened_url(harness.app.handle(), &callback);
+    wait_for("the callback exchange", || {
+        !events.lock().unwrap().is_empty()
+    });
+    assert_eq!(*events.lock().unwrap(), [json!({ "type": "auth-ready" })]);
+    assert_eq!(
+        window.url().unwrap().as_str(),
+        "https://forge.example/login"
+    );
+
+    // The development scheme and product links never reach the exchange.
+    handle_opened_url(
+        harness.app.handle(),
+        "com.forge.desktop.dev://auth/callback#token=abc",
+    );
+    handle_opened_url(harness.app.handle(), "forge://inbox");
+    assert_eq!(
+        window.url().unwrap().as_str(),
+        "https://forge.example/inbox"
+    );
+    assert_eq!(events.lock().unwrap().len(), 1);
 }
