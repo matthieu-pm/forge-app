@@ -3856,3 +3856,22 @@ constraint, concurrent promotion and the production preflight with and
 without the full receipt set. The reference `desktop-release-contract.test.ts`,
 `schema-migrations.test.ts` and `production-schema.test.ts` pass against the
 new migration (3 files, 11 tests).
+
+Checks on this branch after merging the integration branch (`32f8d77`, gate
+passed on `691966f`). All ran on a quiet machine and exited 0:
+
+- `cargo fmt --all -- --check`
+  (`.forge/rust-rewrite/milestone-4e1-fmt.log`)
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`
+  (`.forge/rust-rewrite/milestone-4e1-clippy.log`)
+- The 12 new Rust tests, run on a disposable loopback PostgreSQL built the same
+  way as `scripts/test-rust-postgres.py`: forge-core 7 passed, forge-store 1
+  passed, forge-server 4 passed, 0 failed
+  (`.forge/rust-rewrite/milestone-4e1-tests.log`)
+- `bun run typecheck --force`: 3 of 3 packages passed
+  (`.forge/rust-rewrite/milestone-4e1-typecheck.log`)
+- The reference inventory check and the 3 reference test files above: 11
+  passed (`.forge/rust-rewrite/milestone-4e1-vitest.log`)
+
+The full `bun run rewrite:verify` was not run here. At the orchestrator's
+request, it belongs to the next integration run.

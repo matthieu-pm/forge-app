@@ -78,20 +78,15 @@ fn failure(result: Error) -> Response {
     }
 }
 
-fn operator<'a>(state: &'a AppState, headers: &HeaderMap) -> Result<&'a Settings, Response> {
+fn operator<'a>(state: &'a AppState, headers: &HeaderMap) -> Option<&'a Settings> {
     state
         .desktop_releases
         .as_deref()
         .filter(|s| s.authorized(headers))
-        .ok_or_else(unauthorized)
 }
 
-fn database(state: &AppState) -> Result<&sqlx::PgPool, Response> {
-    state
-        .pool
-        .as_ref()
-        .map(|db| db.pool())
-        .ok_or_else(|| failure(Error::Failed))
+fn database(state: &AppState) -> Option<&sqlx::PgPool> {
+    state.pool.as_ref().map(|db| db.pool())
 }
 
 /// POST /api/internal/desktop/releases
@@ -100,9 +95,8 @@ pub(crate) async fn register(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let settings = match operator(&state, &headers) {
-        Ok(settings) => settings,
-        Err(response) => return response,
+    let Some(settings) = operator(&state, &headers) else {
+        return unauthorized();
     };
     let Ok(value) = serde_json::from_slice::<Value>(&body) else {
         return rejected(contract::INVALID_MESSAGE);
@@ -111,9 +105,8 @@ pub(crate) async fn register(
         Ok(input) => input,
         Err(message) => return rejected(message),
     };
-    let pool = match database(&state) {
-        Ok(pool) => pool,
-        Err(response) => return response,
+    let Some(pool) = database(&state) else {
+        return failure(Error::Failed);
     };
     match store::register(pool, &input, settings.download_origin.as_deref()).await {
         Ok(release) => (StatusCode::CREATED, Json(release.to_json())).into_response(),
@@ -130,17 +123,15 @@ pub(crate) async fn promote(
     Path(version): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let settings = match operator(&state, &headers) {
-        Ok(settings) => settings,
-        Err(response) => return response,
+    let Some(settings) = operator(&state, &headers) else {
+        return unauthorized();
     };
     let version = match contract::parse_version(&version) {
         Ok(version) => version,
         Err(message) => return rejected(message),
     };
-    let pool = match database(&state) {
-        Ok(pool) => pool,
-        Err(response) => return response,
+    let Some(pool) = database(&state) else {
+        return failure(Error::Failed);
     };
     if settings.production && !schema_readiness::schema_is_ready(pool).await {
         return rejected(schema_readiness::BLOCKED);
@@ -159,16 +150,15 @@ pub(crate) async fn pause(
     Path(version): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    if let Err(response) = operator(&state, &headers) {
-        return response;
+    if operator(&state, &headers).is_none() {
+        return unauthorized();
     }
     let version = match contract::parse_version(&version) {
         Ok(version) => version,
         Err(message) => return rejected(message),
     };
-    let pool = match database(&state) {
-        Ok(pool) => pool,
-        Err(response) => return response,
+    let Some(pool) = database(&state) else {
+        return failure(Error::Failed);
     };
     match store::pause(pool, version).await {
         Ok(release) => Json(release.to_json()).into_response(),

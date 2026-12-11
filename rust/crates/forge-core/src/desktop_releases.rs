@@ -267,12 +267,12 @@ pub fn missing_identity(identities: &[String]) -> Option<&'static str> {
     let has = |required: &str| identities.iter().any(|i| i == required);
     REQUIRED_ARTIFACTS
         .into_iter()
-        .find(|required| !has(*required))
+        .find(|required| !has(required))
         .or_else(|| {
             if UPDATER_ARTIFACTS.into_iter().any(has) {
                 UPDATER_ARTIFACTS
                     .into_iter()
-                    .find(|required| !has(*required))
+                    .find(|required| !has(required))
             } else {
                 None
             }
@@ -367,10 +367,15 @@ mod tests {
 
     #[test]
     fn enforces_strict_fields_and_bounds() {
+        for version in ["v1.2.3", "1.2", "1.2.3\n", "1.2.3.4", "1.a.3"] {
+            assert_eq!(
+                parse_registration(&json!({"version":version,"artifacts":[valid("dmg","arm64")]})),
+                Err(VERSION_MESSAGE),
+                "{version}"
+            );
+        }
         let cases = [
-            json!({"version":"v1.2.3","artifacts":[valid("dmg","arm64")]}),
-            json!({"version":"1.2","artifacts":[valid("dmg","arm64")]}),
-            json!({"version":"1.2.3\n","artifacts":[valid("dmg","arm64")]}),
+            json!({"version":1,"artifacts":[valid("dmg","arm64")]}),
             json!({"version":"1.2.3","artifacts":[]}),
             json!({"version":"1.2.3","artifacts":[valid("dmg","arm64")],"extra":true}),
             json!({"version":"1.2.3","releaseNotes":null,"artifacts":[valid("dmg","arm64")]}),

@@ -237,15 +237,31 @@ pub async fn pause(pool: &PgPool, version: &str) -> Result<ReleaseState, Error> 
     })
 }
 
+#[derive(sqlx::FromRow)]
+struct ReleaseRow {
+    id: Uuid,
+    version: String,
+    release_notes: String,
+    created_at: DateTime<Utc>,
+    promoted_at: Option<DateTime<Utc>>,
+}
+
 /// The promoted release with its artifacts ordered by architecture and kind.
 pub async fn promoted(pool: &PgPool) -> Result<Option<Promoted>, Error> {
-    let release: Option<(Uuid, String, String, DateTime<Utc>, Option<DateTime<Utc>>)> =
+    let release: Option<ReleaseRow> =
         sqlx::query_as(
             "SELECT id,version,release_notes,created_at,promoted_at FROM desktop_releases WHERE state='promoted' ORDER BY promoted_at DESC LIMIT 1",
         )
         .fetch_optional(pool)
         .await?;
-    let Some((id, version, release_notes, created_at, promoted_at)) = release else {
+    let Some(ReleaseRow {
+        id,
+        version,
+        release_notes,
+        created_at,
+        promoted_at,
+    }) = release
+    else {
         return Ok(None);
     };
     let rows: Vec<(String, String, String, String, i64, Option<String>)> = sqlx::query_as(
