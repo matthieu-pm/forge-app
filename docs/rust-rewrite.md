@@ -113,13 +113,13 @@ gate pass.
 | 3b13a3a | Private queued-input journal, handoff protocol and managed native adapter | Passed |
 | 3b13a3b | App delivery ledger, background draining and authenticated recovery | Passed |
 | 3b13a3 | Active delivery queue, authority handoff and recovery | Passed |
-| 3b13b | Native child-agent execution, shared sandbox, usage and recovery | In progress |
-| 3b14 | Post-baseline main features: outbox delivery, shared inbox, recurring generation, cycle close | Implemented; gate exit 1 under load, awaiting integration gate |
-| 3b15 | Operations monitor, alert receipts, internal diagnostics and telemetry transport | Implemented; gate exit 1 (load timeouts) |
-| 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Pending |
-| 4a | Existing React server-call adapters and missing Rust feature contracts | Implemented; Rust, Clippy and typecheck passed; reference suites not green under load (see 4a) |
+| 3b13b | Native child-agent execution, shared sandbox, usage and recovery | Passed |
+| 3b14 | Post-baseline main features: outbox delivery, shared inbox, recurring generation, cycle close | Passed |
+| 3b15 | Operations monitor, alert receipts, internal diagnostics and telemetry transport | Passed |
+| 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Passed |
+| 4a | Existing React server-call adapters and missing Rust feature contracts | Passed |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
-| 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Implemented; clean gate pending a quiet machine |
+| 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Passed |
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Pending |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Pending |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
@@ -3721,3 +3721,68 @@ Verification evidence, all at commit `544a51d`:
   external SIGTERM).
 - Not run: packaged acceptance (4e), and the live browser sign-in and Codex
   runtime paths (4d).
+
+### Integration gate
+
+One integration branch merged the open rewrite PRs and ran a single full gate
+on a quiet machine. The per-session gates had failed under shared load: five
+sessions ran gates at once, JS tests hit 5-second timeouts, and fixed Postgres
+ports collided.
+
+Merged in order, each with a merge commit:
+
+- #72 (3b14) at `628e45d`, which includes the reference Postgres lock and port
+  wait;
+- #75 (3b15) at `5a31e13`;
+- #73 (4a) at `d94e829`;
+- #76 (4c) at `e4124d3`;
+- #74 (3b13b and the 3b close) at `4cee167`, then its later head `d6198ad`.
+
+Conflicts:
+
+- `docs/rust-rewrite.md`: every table row and milestone section from each side
+  was kept. #74's added 3b13b paragraphs stay inside the 3b13b section, before
+  3b14.
+- `apps/forge/src/lib/recurring-issue-state.ts`: #72 binds the recurring save
+  to the caller's `workspaceId`/`sessionId` and returns validation errors
+  in-band; #73 wraps each call in `serverCall`. The merge keeps #72's handler as
+  the Start implementation inside #73's adapter. The Rust endpoint already
+  requires and checks the same two fields and returns the same `{ ok }` result.
+
+Two fixes, each in its own commit:
+
+- #72 added `loadSharedInbox` as a Start-only server function. It now goes
+  through `serverCall` to `POST /api/workspace/inbox`, like 4a's other calls, as
+  the 4a client mapping anticipated. One adapter test covers it.
+- #73 added five files under `apps/forge/src/lib` without regenerating
+  `rust/reference-inventory.json`, so the inventory check failed on #73 alone.
+  The inventory is regenerated; no route or migration changed.
+
+Gate: `bun run rewrite:verify` on `691966f` exited 0 in 14 minutes, with
+`LC_ALL=en_US.UTF-8`, Python 3.12 and rustup's cargo 1.99.1. The 1-minute load
+average was about 9 at the start, from no other gate. All 37 source-fixture
+checks, rustfmt, Clippy and the three TypeScript checks passed. The Rust
+workspace passed 950 tests with 0 failed and 0 ignored, including
+`forge-desktop`'s 46. The `forge-agent-runtime` `DROP DATABASE` race seen
+earlier under load did not occur. The reference step took the machine-wide
+lock without waiting. JS: 3,064 app tests passed and 607 were skipped, plus 4
+more app tests, 28 loop scheduler tests and 37 agent runtime tests. The skipped
+tests are the existing environment-gated suites in 31 files. No test failed or
+timed out. The 4c contract test (`tauri-bridge-contract.test.ts`, 7 tests)
+passed. Log: `.forge/rust-rewrite/integration-gate.log` (exit 0).
+
+Tauri release build, after the gate on the same commit:
+`FORGE_DESKTOP_APP_ORIGIN=https://app.forge.example bun run desktop:tauri:build`
+built `target/release/Forge` in 74 seconds (exit 0, no warnings). The binary
+contains the fixture origin once and no development origin. Log:
+`.forge/rust-rewrite/integration-tauri-build.log`. An earlier build without the
+origin also exited 0 (`.forge/rust-rewrite/integration-tauri-build-no-origin.log`).
+The origin is validated when the app starts (`resolve_app_origin`), not at
+compile time, so that binary would refuse to start. Nothing was bundled,
+launched, signed or published.
+
+Not run: packaged acceptance (4e), live browser sign-in and Codex runtime paths
+(4d), and the environment-gated external-fixture suites counted as skipped
+above.
+
+On this result, 3b13b, 3b, 3b14, 3b15, 4a and 4c are marked Passed.
