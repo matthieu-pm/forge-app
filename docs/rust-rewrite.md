@@ -121,6 +121,7 @@ gate pass.
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
 | 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Passed |
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Pending |
+| 4e1 | Desktop release, update and operator routes | Implemented; full gate pending integration run |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Pending |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
 
@@ -3815,3 +3816,160 @@ sessions' builds had resumed, and the load average was 26 to 30. Log:
 source-fixture checks, the JS reference suites, the three TypeScript checks and
 the Tauri build. The commit touches none of their inputs, so their results
 above still stand.
+
+### Milestone 4e1 implementation
+
+This milestone ports the server half of 4e. The branch merges #72's branch
+first, so it carries #72's production migration-receipt preflight. Packaging,
+signing, the `forge-desktop` updater plugin and packaged acceptance belong to
+4e2, after 4d.
+
+Ported routes (`forge-server::desktop_releases`, store in
+`forge_store::desktop_releases`, contract in `forge_core::desktop_releases`):
+
+- `POST /api/internal/desktop/releases` registers immutable artifacts on a
+  draft release.
+- `POST /api/internal/desktop/releases/{version}/promote` promotes a complete
+  draft, paused or superseded release and supersedes the current one.
+- `POST /api/internal/desktop/releases/{version}/pause` pauses the promoted
+  release. No earlier release is restored; the operator script promotes
+  `FORGE_DESKTOP_FALLBACK_VERSION` explicitly, as before.
+- `GET /api/desktop/updates/darwin/{arch}` is the Squirrel.Mac feed for
+  Electron clients. Its responses are unchanged: 404
+  `{"error":"Unsupported architecture."}`, 204 with no release, or 200
+  `{url,name,notes,pub_date}` with `cache-control: no-store`.
+- `GET /api/desktop/updates/tauri/darwin/{arch}/{current_version}` is the new
+  Tauri feed (see below).
+
+The operator routes keep the source's bearer check on
+`FORGE_DESKTOP_RELEASE_API_SECRET` (trimmed, compared by digest), the 401
+`{"error":"Unauthorized."}` body and the 400 `{"error": message}` envelope
+with the source's messages. The promoted-release read
+(`GET /api/desktop/releases/promoted`) stays with #73 (4a) in
+`bootstrap::promoted_release`. The feeds use
+`forge_store::desktop_releases::promoted`, which returns the same public
+shape without updater signatures. This branch does not register the path a
+second time, so axum has no duplicate route.
+
+Production promotion preflight: when `VERCEL_ENV=production`, promote first
+checks that the database's migration receipts match the source manifest, using
+#72's `schema_readiness`. If they do not, it returns 400 with #72's `BLOCKED`
+message and changes nothing. Pause never waits on the preflight because it is
+the emergency stop. The build-time `forge-production-schema` binary from #72
+is unchanged.
+
+Deliberate deviations:
+
+- Validation failures return fixed messages (`The desktop release request is
+  invalid.`, `Use a semantic version without a v prefix.`) instead of Zod's
+  JSON issue dump. Status codes are unchanged. The release script only reads
+  the status.
+- Registration runs in one transaction. The source could leave a draft row or
+  some artifacts behind when a later step failed. Registration, promotion and
+  pause also take one advisory lock, so concurrent promotions serialize instead
+  of failing on the one-promoted index.
+- Database errors return 400 `Desktop release request failed.` on operator
+  routes and a bare 500 on feeds, without driver messages.
+- A registration may carry up to six artifacts instead of four, to add the two
+  Tauri bundles.
+
+#### Tauri updater artifact and release metadata
+
+Decision: each release adds one Tauri updater bundle per architecture, next to
+the Electron dmg and zip. The bundle is `Forge-{version}-{arch}.app.tar.gz`
+under the existing `desktop/v{version}/darwin/{arch}/` prefix, registered with
+`kind: "tar.gz"` and `signature`. The signature is the contents of Tauri's
+minisign `.sig` file. The server checks its shape and never verifies it; the
+app's embedded updater public key does.
+
+Schema: `0080_desktop_updater_artifacts.sql` is an expand-only migration. It
+widens `desktop_release_artifacts_kind_check` to `tar.gz` and adds a nullable
+`updater_signature`. A check constraint allows the signature on `tar.gz` rows
+only and requires it there. Drizzle's `schema.ts`, snapshot, journal and
+`migrations.generated.json` are updated, and `drizzle-kit generate` reports no
+drift. Keeping bundles in the same table means the 3b7 desktop retention
+cleanup and the unique `object_key` cover them without changes. The
+TypeScript reference reads and writes are unaffected. Because the manifest now
+includes 0080, the production preflight blocks promotion until 0080 is
+applied.
+
+Rewrite-branch migrations must be renumbered after main's on each main merge.
+They are currently `0079_agent_auto_connection_preference.sql` and
+`0080_desktop_updater_artifacts.sql`; each renumbering also updates its
+snapshot, journal entry, `migrations.generated.json` and the reference
+inventory.
+
+Promotion rules: the source's four artifacts stay required. A release that
+carries any `tar.gz` must carry both, or promotion fails with
+`Desktop release is missing {arch}:tar.gz.`. Electron-era releases without
+bundles stay promotable; Tauri clients get 204 for them.
+
+Tauri feed: Tauri's `{{arch}}` values `aarch64` and `x86_64` map to `arm64` and
+`x64`; anything else returns 404 `Unsupported architecture.`. A
+`current_version` that is not `x.y.z` returns 400. The feed returns 204 with no
+promoted release, no bundle for the architecture, or when the client already
+runs the promoted version. Otherwise it returns 200
+`{version,notes,pub_date,url,signature}` with `cache-control: no-store`,
+Tauri's dynamic-server format. Any promoted version other than the client's is
+offered, so pause plus a fallback promotion rolls Tauri clients back just as
+Squirrel rolls back Electron clients. 4e2 must configure the updater with
+endpoint
+`{app origin}/api/desktop/updates/tauri/darwin/{{arch}}/{{current_version}}`,
+the minisign public key, and a version comparator that accepts any version
+other than the current one. The default comparator refuses downgrades.
+
+Electron compatibility and migration path:
+
+1. Ship 0080 and the Rust routes. The Electron feed and the existing
+   operator script keep working unchanged.
+2. The bridge release is the first Tauri build. Its Squirrel `zip` contains
+   the Tauri `Forge.app` with the same bundle identifier and Developer ID team
+   as the Electron app, so Squirrel.Mac's code-signing requirement accepts it.
+   It also registers both `tar.gz` bundles. Electron clients update through
+   the zip and come back as Tauri clients on the Tauri feed.
+3. Later releases keep publishing the zip for as long as Electron clients
+   remain in the field, so stragglers still reach the latest Tauri build.
+   Dropping the zip would need the source's four-artifact rule relaxed; that
+   is a separate decision.
+4. 4e2 extends `prepare-candidate.ts`, `upload-candidate.ts` and
+   `change-release-state.ts`. The public `manifest.json` and per-architecture
+   `SHA256SUMS` list the `tar.gz` artifacts too, with `signature` in the
+   manifest. The promote check also verifies the Tauri feed's `version` and
+   `url`.
+
+Signing keys, notarization, publication and real promotion are not part of
+this work.
+
+Tests: `forge-core` has 7 contract unit tests: strict fields and bounds,
+malformed metadata (mirrors the reference test), signature shape, promotion
+completeness, public URL rules and architecture mapping. `forge-store` has 1
+ISO timestamp test. `forge-server/tests/desktop_releases.rs` has 3 HTTP tests
+without a database. They cover the bearer boundary (mirrors the reference
+test), validation and feed architecture checks. It also has 1 Postgres test in
+an isolated `forge_rust_desktop_releases` database, added to
+`scripts/test-rust-postgres.py`. That test covers registration idempotency and
+immutability, atomic failure, promotion completeness, both feeds and their
+headers, the Electron-to-Tauri bridge release, pause, rollback, the signature
+constraint, concurrent promotion and the production preflight with and
+without the full receipt set. The reference `desktop-release-contract.test.ts`,
+`schema-migrations.test.ts` and `production-schema.test.ts` pass against the
+new migration (3 files, 11 tests).
+
+Checks on this branch after merging the integration branch (`32f8d77`, gate
+passed on `691966f`). All ran on a quiet machine and exited 0:
+
+- `cargo fmt --all -- --check`
+  (`.forge/rust-rewrite/milestone-4e1-fmt.log`)
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`
+  (`.forge/rust-rewrite/milestone-4e1-clippy.log`)
+- The 12 new Rust tests, run on a disposable loopback PostgreSQL built the same
+  way as `scripts/test-rust-postgres.py`: forge-core 7 passed, forge-store 1
+  passed, forge-server 4 passed, 0 failed
+  (`.forge/rust-rewrite/milestone-4e1-tests.log`)
+- `bun run typecheck --force`: 3 of 3 packages passed
+  (`.forge/rust-rewrite/milestone-4e1-typecheck.log`)
+- The reference inventory check and the 3 reference test files above: 11
+  passed (`.forge/rust-rewrite/milestone-4e1-vitest.log`)
+
+The full `bun run rewrite:verify` was not run here. At the orchestrator's
+request, it belongs to the next integration run.

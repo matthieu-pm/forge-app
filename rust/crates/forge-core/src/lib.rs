@@ -11,6 +11,7 @@ mod contract;
 pub mod cycles;
 pub mod definitions;
 pub mod deployment;
+pub mod desktop_releases;
 pub mod documents;
 pub mod emojis;
 pub mod features;

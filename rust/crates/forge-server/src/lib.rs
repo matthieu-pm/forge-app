@@ -10,6 +10,7 @@ pub mod call_providers;
 mod calls;
 mod definitions;
 mod desktop_auth;
+pub mod desktop_releases;
 pub mod desktop_retention;
 mod documents;
 pub mod files;
@@ -477,6 +478,26 @@ pub fn router_with_state(state: state::AppState) -> Router {
         .route(
             "/api/agent/runtime/openai/{*path}",
             axum::routing::any(model_proxy::route),
+        )
+        .route(
+            "/api/internal/desktop/releases",
+            post(desktop_releases::register),
+        )
+        .route(
+            "/api/internal/desktop/releases/{version}/promote",
+            post(desktop_releases::promote),
+        )
+        .route(
+            "/api/internal/desktop/releases/{version}/pause",
+            post(desktop_releases::pause),
+        )
+        .route(
+            "/api/desktop/updates/darwin/{arch}",
+            get(desktop_releases::electron_feed),
+        )
+        .route(
+            "/api/desktop/updates/tauri/darwin/{arch}/{current_version}",
+            get(desktop_releases::tauri_feed),
         )
         .route("/api/health/live", get(live))
         .route("/api/health/ready", get(ready))

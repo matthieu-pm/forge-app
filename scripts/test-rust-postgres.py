@@ -128,6 +128,13 @@ def main():
             if post_baseline_setup.returncode:
                 print(post_baseline_setup.stderr, file=sys.stderr)
                 return post_baseline_setup.returncode
+            # Desktop releases allow one promoted row per database; isolate them.
+            subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_desktop_releases"], check=True, capture_output=True)
+            desktop_releases_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_desktop_releases"
+            desktop_releases_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", desktop_releases_connection], input="\n".join(statements), text=True, capture_output=True)
+            if desktop_releases_setup.returncode:
+                print(desktop_releases_setup.stderr, file=sys.stderr)
+                return desktop_releases_setup.returncode
             # Keep its journal tests independent of the reference app's schema.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_runtime"], check=True, capture_output=True)
             runtime_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_runtime"
@@ -167,6 +174,7 @@ def main():
             environment["FORGE_RUST_CALLS_TEST_DATABASE_URL"] = calls_connection
             environment["FORGE_RUST_OPERATIONS_TEST_DATABASE_URL"] = operations_connection
             environment["FORGE_RUST_POST_BASELINE_TEST_DATABASE_URL"] = post_baseline_connection
+            environment["FORGE_RUST_DESKTOP_RELEASES_TEST_DATABASE_URL"] = desktop_releases_connection
             return subprocess.run(["cargo", "test", "--workspace", "--locked", "--no-fail-fast"], cwd=ROOT, env=environment).returncode
         finally:
             if started:
