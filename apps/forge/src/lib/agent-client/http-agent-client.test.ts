@@ -7,10 +7,18 @@ import { HttpAgentClient } from "@/lib/agent-client/http-agent-client"
 const threadId = "00000000-0000-4000-8000-000000000001"
 const runId = "00000000-0000-4000-8000-000000000002"
 
-function event(sequence: number, type: "run.created" | "run.completed") {
+function event(
+  sequence: number,
+  type:
+    | "run.created"
+    | "run.completed"
+    | "run.started"
+    | "approval.resolved"
+    | "assistant.delta"
+) {
   return {
     id: `00000000-0000-4000-8000-${String(sequence).padStart(12, "0")}`,
-    sourceEventId: `${runId}:${type}`,
+    sourceEventId: `${runId}:${type}:${sequence}`,
     threadId,
     runId,
     sequence,
@@ -85,6 +93,46 @@ describe("HTTP agent client stream recovery", () => {
     expect(fetcher).toHaveBeenNthCalledWith(
       2,
       `/api/agent/runs/${runId}/events?after=1`
+    )
+  })
+
+  it("keeps recovering a later delivery after an older completion event", async () => {
+    const olderCompletion = event(2, "run.completed")
+    const handoff = event(3, "run.started")
+    const delta = event(4, "assistant.delta")
+    const completed = event(5, "run.completed")
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response(
+          [olderCompletion, handoff]
+            .map((item) => `data: ${JSON.stringify(item)}\n\n`)
+            .join(""),
+          { headers: { "content-type": "text/event-stream" } }
+        )
+      )
+      .mockResolvedValueOnce(Response.json([delta]))
+      .mockResolvedValueOnce(Response.json([completed, delta]))
+    const client = new HttpAgentClient("/api/agent", fetcher, 0)
+    const events = []
+
+    for await (const received of client.streamTurn({
+      threadId,
+      message: "Hello",
+      selectionMode: "auto",
+      attachmentIds: [],
+    })) {
+      events.push(received)
+    }
+
+    expect(events.map((received) => received.sequence)).toEqual([2, 3, 4, 5])
+    expect(fetcher).toHaveBeenNthCalledWith(
+      2,
+      `/api/agent/runs/${runId}/events?after=3`
+    )
+    expect(fetcher).toHaveBeenNthCalledWith(
+      3,
+      `/api/agent/runs/${runId}/events?after=4`
     )
   })
 })

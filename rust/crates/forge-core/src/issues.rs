@@ -699,3 +699,101 @@ impl EditIssues {
         self.0
     }
 }
+
+/// Browser command that attaches verified uploads to an issue or comment, or
+/// detaches them. Creation recovery binds one file of a saved creation job.
+pub fn files(v: Value) -> Result<Value> {
+    let mut o = Object::new(
+        v,
+        &[
+            "commandKey",
+            "teamId",
+            "issueId",
+            "action",
+            "fileIds",
+            "commentId",
+            "expectedVersion",
+            "creationKey",
+            "creationIndex",
+        ],
+        true,
+    )?;
+    for key in ["commandKey", "teamId", "issueId"] {
+        o.required(key, uuid)?;
+    }
+    o.required("action", |v| enumeration(v, &["attach", "detach"]))?;
+    o.required("fileIds", |v| {
+        let ids = list(v, 1, 5, uuid)?;
+        let values = ids.as_array().unwrap();
+        if values
+            .iter()
+            .enumerate()
+            .any(|(i, id)| values[..i].contains(id))
+        {
+            return Err(ContractError("fileIds"));
+        }
+        Ok(ids)
+    })?;
+    o.optional("commentId", uuid)?;
+    o.optional("expectedVersion", integer)?;
+    o.optional("creationKey", |v| text(v, 1, 255, false))?;
+    o.optional("creationIndex", |v| number(v, 0.0, 4.0, true))?;
+    Ok(o.finish())
+}
+
+pub fn creation_file_job_key(issue: &str) -> String {
+    format!("forge:file-draft:v1:{issue}:creation")
+}
+
+/// The private creation file job saved in product state; `None` when it is
+/// missing, discarded or no longer matches the browser's schema.
+pub fn creation_file_job(v: Value) -> Option<Value> {
+    let mut o = Object::new(
+        v,
+        &[
+            "issueId",
+            "teamId",
+            "creationKey",
+            "files",
+            "next",
+            "completed",
+            "attempts",
+            "sessions",
+            "command",
+        ],
+        true,
+    )
+    .ok()?;
+    o.required("issueId", uuid).ok()?;
+    o.required("teamId", uuid).ok()?;
+    o.required("creationKey", |v| text(v, 1, 255, false)).ok()?;
+    o.required("files", |v| list(v, 0, 5, attachment)).ok()?;
+    o.default("next", json!(0), integer).ok()?;
+    o.default("completed", json!(false), boolean).ok()?;
+    o.default("attempts", json!({}), |v| {
+        let record = record(v)?;
+        for value in record.as_object().unwrap().values() {
+            integer(value.clone())?;
+        }
+        Ok(record)
+    })
+    .ok()?;
+    o.default("sessions", json!([]), |v| {
+        list(v, 0, usize::MAX, |entry| {
+            let pair = entry.as_array().filter(|pair| pair.len() == 2);
+            let valid = pair.is_some_and(|pair| {
+                pair[0].is_string()
+                    && pair[1]["commandKey"].is_string()
+                    && pair[1].get("id").is_none_or(|id| id.is_string())
+            });
+            if valid {
+                Ok(entry)
+            } else {
+                Err(ContractError("sessions"))
+            }
+        })
+    })
+    .ok()?;
+    o.optional("command", files).ok()?;
+    Some(o.finish())
+}

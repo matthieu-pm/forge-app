@@ -5,8 +5,14 @@ import {
   savedViewIdentitySchema,
 } from "./saved-view-contract"
 import type { SavedViewDefinition } from "./saved-view-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadSavedViews = createServerFn({ method: "GET" })
+const loadSavedViewsOnStart = createServerFn({ method: "GET" })
   .validator(savedViewIdentitySchema)
   .handler(async ({ data }) => {
     const [
@@ -28,7 +34,11 @@ export const loadSavedViews = createServerFn({ method: "GET" })
       throw new Error("The active session changed.")
     return JSON.stringify(await readSavedViews(actor))
   })
-export const persistSavedView = createServerFn({ method: "POST" })
+export const loadSavedViews = serverCall(
+  loadSavedViewsOnStart,
+  loadSavedViewsOnRust
+)
+const persistSavedViewOnStart = createServerFn({ method: "POST" })
   .validator(browserSavedViewMutationSchema)
   .handler(async ({ data }) => {
     const [
@@ -50,6 +60,10 @@ export const persistSavedView = createServerFn({ method: "POST" })
       throw new Error("The active session changed.")
     return mutateSavedView(actor, data.commandKey, data.mutation)
   })
+export const persistSavedView = serverCall(
+  persistSavedViewOnStart,
+  persistSavedViewOnRust
+)
 
 const projectQueryInputSchema = savedViewIdentitySchema
   .extend({ definition: savedViewDefinitionSchema })
@@ -81,15 +95,64 @@ async function queryProjectsForSession(data: {
 }
 
 // Keep this name/file and array response for already deployed browser bundles.
-export const loadViewProjects = createServerFn({ method: "GET" })
+const loadViewProjectsOnStart = createServerFn({ method: "GET" })
   .validator(projectQueryInputSchema)
   .handler(async ({ data }) =>
     JSON.stringify((await queryProjectsForSession(data)).projects)
   )
+export const loadViewProjects = serverCall(
+  loadViewProjectsOnStart,
+  loadViewProjectsOnRust
+)
 
 // New callers opt into the authority metadata without changing the legacy RPC.
-export const loadViewProjectQuery = createServerFn({ method: "GET" })
+const loadViewProjectQueryOnStart = createServerFn({ method: "GET" })
   .validator(projectQueryInputSchema)
   .handler(async ({ data }) =>
     JSON.stringify(await queryProjectsForSession(data))
   )
+export const loadViewProjectQuery = serverCall(
+  loadViewProjectQueryOnStart,
+  loadViewProjectQueryOnRust
+)
+
+async function loadSavedViewsOnRust({
+  data,
+}: {
+  data: CallData<typeof loadSavedViewsOnStart>
+}): Promise<CallResult<typeof loadSavedViewsOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/views/read", { body: data })
+  )
+}
+
+async function persistSavedViewOnRust({
+  data,
+}: {
+  data: CallData<typeof persistSavedViewOnStart>
+}): Promise<CallResult<typeof persistSavedViewOnStart>> {
+  return rustRequest("POST", "/api/workspace/views", { body: data })
+}
+
+async function loadViewProjectsOnRust({
+  data,
+}: {
+  data: CallData<typeof loadViewProjectsOnStart>
+}): Promise<CallResult<typeof loadViewProjectsOnStart>> {
+  const result = await rustRequest<{ projects: unknown }>(
+    "POST",
+    "/api/workspace/views/projects",
+    { body: data }
+  )
+  return JSON.stringify(result.projects)
+}
+
+async function loadViewProjectQueryOnRust({
+  data,
+}: {
+  data: CallData<typeof loadViewProjectQueryOnStart>
+}): Promise<CallResult<typeof loadViewProjectQueryOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/views/projects", { body: data })
+  )
+}

@@ -4,8 +4,14 @@ import { browserIssueQuerySchema } from "./issue-query-contract"
 import { browserEditIssueSchema } from "./canonical-issue-edit-contract"
 import { initiativeProjectSchema } from "./initiatives"
 import { browserCreateIssueSchema } from "./canonical-issue-contract"
+import {
+  serverCall,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const loadCanonicalIssues = createServerFn({ method: "GET" }).handler(
+const loadCanonicalIssuesOnStart = createServerFn({ method: "GET" }).handler(
   async () => {
     const [
       { getRequest, setResponseHeader },
@@ -25,7 +31,11 @@ export const loadCanonicalIssues = createServerFn({ method: "GET" }).handler(
     )
   }
 )
-export const persistCanonicalIssue = createServerFn({ method: "POST" })
+export const loadCanonicalIssues = serverCall(
+  loadCanonicalIssuesOnStart,
+  loadCanonicalIssuesOnRust
+)
+const persistCanonicalIssueOnStart = createServerFn({ method: "POST" })
   .validator(browserCreateIssueSchema)
   .handler(async ({ data }) => {
     const [
@@ -50,6 +60,10 @@ export const persistCanonicalIssue = createServerFn({ method: "POST" })
     const { workspaceId: _workspaceId, sessionId: _sessionId, ...input } = data
     return JSON.stringify(await service.createCanonicalIssue(actor, input))
   })
+export const persistCanonicalIssue = serverCall(
+  persistCanonicalIssueOnStart,
+  persistCanonicalIssueOnRust
+)
 
 export const importCanonicalProjectState = createServerFn({ method: "POST" })
   .validator(
@@ -86,7 +100,7 @@ export const importCanonicalProjectState = createServerFn({ method: "POST" })
     })
   })
 
-export const persistCanonicalIssueEdits = createServerFn({ method: "POST" })
+const persistCanonicalIssueEditsOnStart = createServerFn({ method: "POST" })
   .validator(browserEditIssueSchema)
   .handler(async ({ data }) => {
     const [
@@ -109,8 +123,12 @@ export const persistCanonicalIssueEdits = createServerFn({ method: "POST" })
     const { workspaceId: _workspaceId, sessionId: _sessionId, ...input } = data
     return JSON.stringify(await service.editCanonicalIssues(actor, input))
   })
+export const persistCanonicalIssueEdits = serverCall(
+  persistCanonicalIssueEditsOnStart,
+  persistCanonicalIssueEditsOnRust
+)
 
-export const loadIssueQuery = createServerFn({ method: "GET" })
+const loadIssueQueryOnStart = createServerFn({ method: "GET" })
   .validator(browserIssueQuerySchema)
   .handler(async ({ data }) => {
     const [
@@ -132,8 +150,12 @@ export const loadIssueQuery = createServerFn({ method: "GET" })
       throw new Error("The active session changed. Reload the issue list.")
     return JSON.stringify(await queryCanonicalIssues(actor, data.query))
   })
+export const loadIssueQuery = serverCall(
+  loadIssueQueryOnStart,
+  loadIssueQueryOnRust
+)
 
-export const loadIssueDetail = createServerFn({ method: "GET" })
+const loadIssueDetailOnStart = createServerFn({ method: "GET" })
   .validator(
     z
       .object({
@@ -171,3 +193,57 @@ export const loadIssueDetail = createServerFn({ method: "GET" })
       )
     )
   })
+export const loadIssueDetail = serverCall(
+  loadIssueDetailOnStart,
+  loadIssueDetailOnRust
+)
+
+async function loadCanonicalIssuesOnRust(): Promise<
+  CallResult<typeof loadCanonicalIssuesOnStart>
+> {
+  return JSON.stringify(
+    await rustRequest("GET", "/api/workspace/issues", {
+      query: { metadataOnly: true },
+    })
+  )
+}
+
+async function persistCanonicalIssueOnRust({
+  data,
+}: {
+  data: CallData<typeof persistCanonicalIssueOnStart>
+}): Promise<CallResult<typeof persistCanonicalIssueOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/issues", { body: data })
+  )
+}
+
+async function persistCanonicalIssueEditsOnRust({
+  data,
+}: {
+  data: CallData<typeof persistCanonicalIssueEditsOnStart>
+}): Promise<CallResult<typeof persistCanonicalIssueEditsOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/issues/edit", { body: data })
+  )
+}
+
+async function loadIssueQueryOnRust({
+  data,
+}: {
+  data: CallData<typeof loadIssueQueryOnStart>
+}): Promise<CallResult<typeof loadIssueQueryOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/issues/query", { body: data })
+  )
+}
+
+async function loadIssueDetailOnRust({
+  data,
+}: {
+  data: CallData<typeof loadIssueDetailOnStart>
+}): Promise<CallResult<typeof loadIssueDetailOnStart>> {
+  return JSON.stringify(
+    await rustRequest("POST", "/api/workspace/issues/detail", { body: data })
+  )
+}

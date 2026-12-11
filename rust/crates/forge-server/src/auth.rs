@@ -84,6 +84,11 @@ impl From<StoreError> for AuthError {
                 "ACCOUNT_NOT_LINKED",
                 "Sign in with your existing method before linking ChatGPT.",
             ),
+            StoreError::ProfileDisabled => Self(
+                StatusCode::FORBIDDEN,
+                "FORBIDDEN",
+                "Profile editing is unavailable.",
+            ),
             StoreError::Forbidden | StoreError::NoActiveWorkspace => Self(
                 StatusCode::FORBIDDEN,
                 "FORBIDDEN",
@@ -659,6 +664,16 @@ pub(crate) async fn revoke_session(
     let (pool, auth) = configuration(&state)?;
     let token = cookie_token(&headers, auth)?;
     accounts::revoke_session(pool, &token, &input.token).await?;
+    Ok(Json(json!({"status":true})))
+}
+
+pub(crate) async fn revoke_other_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, AuthError> {
+    let (pool, auth) = configuration(&state)?;
+    let token = cookie_token(&headers, auth)?;
+    accounts::revoke_other_sessions(pool, &token).await?;
     Ok(Json(json!({"status":true})))
 }
 

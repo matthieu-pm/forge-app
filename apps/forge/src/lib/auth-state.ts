@@ -5,8 +5,13 @@ import { createTimedRequestCache } from "@/lib/timed-request-cache"
 import { getTeamRouteState } from "@/lib/team-state"
 import { DEFAULT_HOME_ENTRY, authReturnPath } from "@/lib/default-home"
 import { desktopAuthorizationQuery } from "@/lib/auth-session"
+import {
+  serverCall,
+  rustRequest,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const getAuthState = createServerFn({ method: "GET" }).handler(
+const getAuthStateOnStart = createServerFn({ method: "GET" }).handler(
   async () => {
     const [{ getRequest }, { buildAuthState }] = await Promise.all([
       import("@tanstack/react-start/server"),
@@ -16,6 +21,7 @@ export const getAuthState = createServerFn({ method: "GET" }).handler(
     return buildAuthState(getRequest())
   }
 )
+export const getAuthState = serverCall(getAuthStateOnStart, getAuthStateOnRust)
 
 // This cache only drives navigation; every protected server request still
 // checks the current session and membership independently.
@@ -189,4 +195,10 @@ export async function protectedTeamRouteBeforeLoad({
   }
 
   return { team: state.team }
+}
+
+async function getAuthStateOnRust(): Promise<
+  CallResult<typeof getAuthStateOnStart>
+> {
+  return rustRequest("GET", "/api/workspace/auth-state")
 }

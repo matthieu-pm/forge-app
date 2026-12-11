@@ -117,7 +117,7 @@ gate pass.
 | 3b14 | Post-baseline main features: outbox delivery, shared inbox, recurring generation, cycle close | Implemented; gate exit 1 under load, awaiting integration gate |
 | 3b15 | Operations monitor, alert receipts, internal diagnostics and telemetry transport | Implemented; gate exit 1 (load timeouts) |
 | 3b | Agent execution, approvals, streams, models, retention handlers, outbox, loops, calls and billing | Pending |
-| 4a | Existing React server-call adapters and missing Rust feature contracts | Pending |
+| 4a | Existing React server-call adapters and missing Rust feature contracts | Implemented; Rust, Clippy and typecheck passed; reference suites not green under load (see 4a) |
 | 4b | Standalone React delivery against Rust, preserving routing, styling and interactions | Pending |
 | 4c | Tauri macOS host behind the existing ForgeHost desktop interface | Pending |
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Pending |
@@ -3412,3 +3412,95 @@ passed when run alone. The timed-out `inbox.postgres.test.ts` case was not
 rerun, because it needs the reference Postgres fixtures. The 616 skipped tests
 are the existing environment-gated suites. The gate still needs a clean rerun
 on a quiet machine.
+
+### Milestone 4a implementation
+
+The retained React app's 110 server-function calls in 38 modules and its 27 API
+route files are mapped to Rust in
+[rust-rewrite-client-mapping.md](rust-rewrite-client-mapping.md). Exported call
+shapes and React consumers are unchanged, and no components, styles or
+interactions changed.
+
+Each server function now goes through `serverCall`. It uses the Rust adapter in
+the browser when `VITE_FORGE_SERVER_TRANSPORT=rust`; otherwise it keeps the
+TanStack Start function as the reference. The typed same-origin transport runs
+inside the protected-session fence. Its failures carry the sanitized "The
+request could not be completed." message plus the Rust status and code. Refusals
+that a server function returned in-band are mapped back in-band. Calls whose
+input never carried `workspaceId`/`sessionId` get them from the feature
+snapshot, once per protected-session epoch. TanStack RPC identifiers are not
+emulated. 109 calls use Rust. `importCanonicalProjectState` has no production
+caller and stays on Start.
+
+New Rust contracts:
+
+- **Bootstrap reads:**
+  - auth state;
+  - feature snapshot (`FeatureRollouts::snapshot`, 15 features);
+  - default home;
+  - team route state;
+  - ChatGPT status;
+  - promoted desktop release;
+  - started-assignment availability;
+  - the thread-summaries gate.
+- **Workspace data:**
+  - issue detail;
+  - issue and comment file attach/detach (`issues.files@1` with creation
+    recovery);
+  - import preview context;
+  - custom emojis (list, add, remove).
+- **Account and API:**
+  - revoke other sessions;
+  - `/api/docs` and `/api/openapi.json` aliases.
+- **Corrections:**
+  - a disabled profile edit is now 403 `FORBIDDEN` instead of a 500;
+  - a synchronous invitation reports `delivery: {state: "sent-synchronously"}`,
+    the TypeScript contract.
+
+Agent run recovery no longer settles a delivery on an older event.
+`nextRunSettlement` folds run events in sequence order: `run.started`,
+`run.created` and `approval.resolved` reopen a run, while waiting, approval and
+terminal events settle it. Both the HTTP agent client's stream recovery and the
+agent provider's thread recovery use it, so an older waiting or completion event
+cannot mark a later delivery on the same run as settled. The provider stops
+polling a legacy run whose stored state is no longer recoverable.
+
+`scripts/test-rust-postgres.py` now feeds migration SQL to `psql` from a temporary
+file. Under load, piping it into stdin deadlocked: Python blocked writing while
+`psql` held an open transaction. This was reproduced twice.
+
+- Rust: 8 HTTP acceptance tests in `client_contracts_http.rs`, plus unit tests for
+  emoji input and the default-home resolver.
+- React: 5 run-settlement tests, 1 HTTP agent client recovery test, 8 transport
+  tests and 9 adapter tests.
+
+Gate evidence:
+
+- `bun run rewrite:verify` passed these checks:
+  - all 35 source reference checks;
+  - rustfmt and Clippy;
+  - the Rust workspace on disposable PostgreSQL: 832 passed, 0 failed;
+  - typecheck in all three packages.
+- Its reference step did not run. It exited 1 with "Address already in use":
+  `test-reference-postgres.py` uses fixed ports, and a parallel session's
+  reference run held them. Log: `.forge/rust-rewrite/milestone-4a.log`.
+- The reference suites were rerun on their own once the ports were free. Both
+  runs had a load average of about 45 from parallel sessions, and neither run
+  passed.
+  - **Run 1** (`.forge/rust-rewrite/milestone-4a-reference.log`):
+    - agent runtime: 37 passed;
+    - loop scheduler: 28 passed;
+    - app: 2,942 passed, 25 failed, 607 skipped.
+  - **Run 2** (`.forge/rust-rewrite/milestone-4a-reference-2.log`):
+    - app: 2,959 passed, 8 failed, 607 skipped.
+- Almost every failure was a 5-second test timeout or a 1-second `findByText`
+  wait. The failing tests differed between runs. Every one of them passed in
+  another run, or when rerun with `--testTimeout=60000`
+  (`.forge/rust-rewrite/milestone-4a-timeouts-rerun.log`: 85 of 86).
+  - The remaining review-demo attachment test fails and passes alternately on
+    identical code when run alone.
+  - The one assertion failure, SLA `AT-01j4` in run 2, passed in run 1.
+  - None of these tests exercise the Rust transport: the Start transport stays
+    the default under test.
+- The reference step therefore has no green run at this load, and it is not
+  recorded as passed. It should be rerun on an idle machine.

@@ -8,8 +8,15 @@ import {
   teamMutationInputSchema,
   updateTeamInputSchema,
 } from "@/lib/team-contract"
+import {
+  serverCall,
+  ServerCallError,
+  rustRequest,
+  type CallData,
+  type CallResult,
+} from "@/lib/server-transport/transport"
 
-export const createTeam = createServerFn({ method: "POST" })
+const createTeamOnStart = createServerFn({ method: "POST" })
   .validator(createTeamInputSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { createTeamForRequest }] = await Promise.all([
@@ -19,8 +26,9 @@ export const createTeam = createServerFn({ method: "POST" })
 
     return createTeamForRequest(getRequest(), data)
   })
+export const createTeam = serverCall(createTeamOnStart, createTeamOnRust)
 
-export const loadTeams = createServerFn({ method: "GET" }).handler(async () => {
+const loadTeamsOnStart = createServerFn({ method: "GET" }).handler(async () => {
   const [{ getRequest }, { listTeamsForRequest }] = await Promise.all([
     import("@tanstack/react-start/server"),
     import("@/lib/team-server"),
@@ -28,8 +36,9 @@ export const loadTeams = createServerFn({ method: "GET" }).handler(async () => {
 
   return listTeamsForRequest(getRequest())
 })
+export const loadTeams = serverCall(loadTeamsOnStart, loadTeamsOnRust)
 
-export const loadTeamDirectory = createServerFn({ method: "GET" })
+const loadTeamDirectoryOnStart = createServerFn({ method: "GET" })
   .validator(teamLifecycleSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { getTeamDirectoryForRequest }] = await Promise.all([
@@ -39,6 +48,10 @@ export const loadTeamDirectory = createServerFn({ method: "GET" })
 
     return getTeamDirectoryForRequest(getRequest(), data)
   })
+export const loadTeamDirectory = serverCall(
+  loadTeamDirectoryOnStart,
+  loadTeamDirectoryOnRust
+)
 
 type TeamList = Awaited<ReturnType<typeof loadTeams>>
 
@@ -65,7 +78,7 @@ export function listTeams(): Promise<TeamList> {
   return request
 }
 
-export const getTeam = createServerFn({ method: "GET" })
+const getTeamOnStart = createServerFn({ method: "GET" })
   .validator((input: { slug: string }) => ({
     slug: input.slug.trim().toLowerCase(),
   }))
@@ -77,8 +90,9 @@ export const getTeam = createServerFn({ method: "GET" })
 
     return getTeamForRequest(getRequest(), data.slug)
   })
+export const getTeam = serverCall(getTeamOnStart, getTeamOnRust)
 
-export const getTeamRouteState = createServerFn({ method: "GET" })
+const getTeamRouteStateOnStart = createServerFn({ method: "GET" })
   .validator((input: { slug: string }) => ({
     slug: input.slug.trim().toLowerCase(),
   }))
@@ -89,8 +103,12 @@ export const getTeamRouteState = createServerFn({ method: "GET" })
 
     return getTeamRouteStateForRequest(getRequest(), data.slug)
   })
+export const getTeamRouteState = serverCall(
+  getTeamRouteStateOnStart,
+  getTeamRouteStateOnRust
+)
 
-export const deleteTeam = createServerFn({ method: "POST" })
+const deleteTeamOnStart = createServerFn({ method: "POST" })
   .validator(deleteTeamInputSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { deleteTeamForRequest }] = await Promise.all([
@@ -100,8 +118,9 @@ export const deleteTeam = createServerFn({ method: "POST" })
 
     return deleteTeamForRequest(getRequest(), data)
   })
+export const deleteTeam = serverCall(deleteTeamOnStart, deleteTeamOnRust)
 
-export const restoreTeam = createServerFn({ method: "POST" })
+const restoreTeamOnStart = createServerFn({ method: "POST" })
   .validator(teamMutationInputSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { restoreTeamForRequest }] = await Promise.all([
@@ -111,8 +130,9 @@ export const restoreTeam = createServerFn({ method: "POST" })
 
     return restoreTeamForRequest(getRequest(), data)
   })
+export const restoreTeam = serverCall(restoreTeamOnStart, restoreTeamOnRust)
 
-export const leaveTeam = createServerFn({ method: "POST" })
+const leaveTeamOnStart = createServerFn({ method: "POST" })
   .validator(teamMutationInputSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { leaveTeamForRequest }] = await Promise.all([
@@ -122,8 +142,9 @@ export const leaveTeam = createServerFn({ method: "POST" })
 
     return leaveTeamForRequest(getRequest(), data)
   })
+export const leaveTeam = serverCall(leaveTeamOnStart, leaveTeamOnRust)
 
-export const updateTeam = createServerFn({ method: "POST" })
+const updateTeamOnStart = createServerFn({ method: "POST" })
   .validator(updateTeamInputSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { updateTeamForRequest }] = await Promise.all([
@@ -133,8 +154,9 @@ export const updateTeam = createServerFn({ method: "POST" })
 
     return updateTeamForRequest(getRequest(), data)
   })
+export const updateTeam = serverCall(updateTeamOnStart, updateTeamOnRust)
 
-export const joinTeam = createServerFn({ method: "POST" })
+const joinTeamOnStart = createServerFn({ method: "POST" })
   .validator(teamMutationInputSchema)
   .handler(async ({ data }) => {
     const [{ getRequest }, { requireSessionActor }, application] =
@@ -147,3 +169,160 @@ export const joinTeam = createServerFn({ method: "POST" })
       slug: data.slug,
     })
   })
+export const joinTeam = serverCall(joinTeamOnStart, joinTeamOnRust)
+
+function teamPath(slug: string, action = "") {
+  return `/api/workspace/teams/${encodeURIComponent(slug.trim().toLowerCase())}${action}`
+}
+
+/** The access result team-server returns when the session check refuses. */
+async function teamAccess<T>(call: Promise<T>, action: string) {
+  try {
+    return await call
+  } catch (error) {
+    if (
+      !(error instanceof ServerCallError) ||
+      (error.status !== 401 && error.status !== 403)
+    )
+      throw error
+    const code =
+      error.status === 401
+        ? ("UNAUTHENTICATED" as const)
+        : ("FORBIDDEN" as const)
+    return {
+      ok: false as const,
+      code,
+      message:
+        code === "UNAUTHENTICATED"
+          ? `Sign in before ${action} a team.`
+          : "You do not have access to this workspace.",
+    }
+  }
+}
+
+async function createTeamOnRust({
+  data,
+}: {
+  data: CallData<typeof createTeamOnStart>
+}): Promise<CallResult<typeof createTeamOnStart>> {
+  return teamAccess(
+    rustRequest<CallResult<typeof createTeamOnStart>>(
+      "POST",
+      "/api/workspace/teams",
+      { body: data }
+    ),
+    "creating"
+  )
+}
+
+type TeamPage = {
+  items: CallResult<typeof loadTeamsOnStart>
+  nextCursor: string | null
+}
+
+async function loadTeamsOnRust(): Promise<CallResult<typeof loadTeamsOnStart>> {
+  const items: CallResult<typeof loadTeamsOnStart> = []
+  let cursor: string | null = null
+  do {
+    const page: TeamPage = await rustRequest<TeamPage>(
+      "GET",
+      "/api/workspace/teams",
+      { query: { cursor } }
+    )
+    items.push(...page.items)
+    cursor = page.nextCursor
+  } while (cursor)
+  return items
+}
+
+async function loadTeamDirectoryOnRust({
+  data,
+}: {
+  data: CallData<typeof loadTeamDirectoryOnStart>
+}): Promise<CallResult<typeof loadTeamDirectoryOnStart>> {
+  return rustRequest("GET", "/api/workspace/team-directory", {
+    query: { lifecycle: data },
+  })
+}
+
+async function getTeamOnRust({
+  data,
+}: {
+  data: CallData<typeof getTeamOnStart>
+}): Promise<CallResult<typeof getTeamOnStart>> {
+  return rustRequest("GET", teamPath(data.slug))
+}
+
+async function getTeamRouteStateOnRust({
+  data,
+}: {
+  data: CallData<typeof getTeamRouteStateOnStart>
+}): Promise<CallResult<typeof getTeamRouteStateOnStart>> {
+  return rustRequest("GET", teamPath(data.slug, "/route-state"))
+}
+
+async function deleteTeamOnRust({
+  data,
+}: {
+  data: CallData<typeof deleteTeamOnStart>
+}): Promise<CallResult<typeof deleteTeamOnStart>> {
+  return teamAccess(
+    rustRequest<CallResult<typeof deleteTeamOnStart>>(
+      "POST",
+      teamPath(data.slug, "/archive"),
+      { body: { confirmationName: data.confirmationName } }
+    ),
+    "deleting"
+  )
+}
+
+async function restoreTeamOnRust({
+  data,
+}: {
+  data: CallData<typeof restoreTeamOnStart>
+}): Promise<CallResult<typeof restoreTeamOnStart>> {
+  return teamAccess(
+    rustRequest<CallResult<typeof restoreTeamOnStart>>(
+      "POST",
+      teamPath(data.slug, "/restore")
+    ),
+    "restoring"
+  )
+}
+
+async function leaveTeamOnRust({
+  data,
+}: {
+  data: CallData<typeof leaveTeamOnStart>
+}): Promise<CallResult<typeof leaveTeamOnStart>> {
+  return teamAccess(
+    rustRequest<CallResult<typeof leaveTeamOnStart>>(
+      "POST",
+      teamPath(data.slug, "/leave")
+    ),
+    "leaving"
+  )
+}
+
+async function updateTeamOnRust({
+  data,
+}: {
+  data: CallData<typeof updateTeamOnStart>
+}): Promise<CallResult<typeof updateTeamOnStart>> {
+  return teamAccess(
+    rustRequest<CallResult<typeof updateTeamOnStart>>(
+      "POST",
+      teamPath(data.slug),
+      { body: { settings: data.settings } }
+    ),
+    "updating"
+  )
+}
+
+async function joinTeamOnRust({
+  data,
+}: {
+  data: CallData<typeof joinTeamOnStart>
+}): Promise<CallResult<typeof joinTeamOnStart>> {
+  return rustRequest("POST", teamPath(data.slug, "/join"))
+}

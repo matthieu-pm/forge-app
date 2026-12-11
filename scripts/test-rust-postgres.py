@@ -16,6 +16,20 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
+_run = subprocess.run
+
+
+def _run_with_file_input(*args, input=None, **kwargs):
+    """Feed psql input from a file; piping megabytes of SQL can deadlock under load."""
+    if input is None:
+        return _run(*args, **kwargs)
+    with tempfile.TemporaryFile("w+") as source:
+        source.write(input)
+        source.seek(0)
+        return _run(*args, stdin=source, **kwargs)
+
+
+subprocess.run = _run_with_file_input
 
 
 def main():
