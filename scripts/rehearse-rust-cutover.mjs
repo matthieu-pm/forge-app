@@ -17,6 +17,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
@@ -34,6 +35,12 @@ const reportPath = join(root, ".forge/rust-rewrite/milestone-5-rehearsal.json")
 const branchApp = join(root, "apps/forge")
 const mainApp = join(main, "apps/forge")
 const helper = "scripts/rust-cutover-rehearsal.mjs"
+// Receipt counts come from each tree's journal: main's migrations, then the
+// rewrite's appended ones (renumbered after main's when main has moved on).
+const journal = (app) => JSON.parse(readFileSync(join(app, "drizzle/meta/_journal.json"), "utf8")).entries
+const mainEntries = journal(mainApp)
+const branchEntries = journal(branchApp)
+const appended = branchEntries.slice(mainEntries.length).map((entry) => entry.tag.slice(0, 4)).join("/")
 const user = "forge_rehearsal"
 // Homebrew PostgreSQL 17 needs an explicit UTF-8 locale to start.
 const baseEnv = {
@@ -234,7 +241,10 @@ async function rehearse() {
 
   // 1. Production today: main's migrations, data written by main's code.
   const mainMigrated = app(mainApp, "migrate", appUrl)
-  check("main migrations applied", mainMigrated.receipts === 79, { receipts: mainMigrated.receipts })
+  check("main migrations applied", mainMigrated.receipts === mainEntries.length, { receipts: mainMigrated.receipts, expected: mainEntries.length })
+  // Main's FOR-31 identity guards, when main carries them (0079 since #88).
+  const guards = Number(sql(appUrl, "SELECT count(*) FROM pg_trigger WHERE tgname='forge_immutable_identity' AND NOT tgisinternal"))
+  report.identityGuards = guards
   const mainSchema = app(mainApp, "schema", appUrl)
   check("main readiness and preflight accept main's schema", mainSchema.ready && mainSchema.preflight === "verified", mainSchema)
   const seeded = app(mainApp, "seed", appUrl)
@@ -266,18 +276,18 @@ async function rehearse() {
   // 3. Preflight before the rewrite's migrations: Rust promotion must block.
   const preflightEnv = { VERCEL_ENV: "production", DATABASE_URL: appUrl }
   const blocked = run(bin("forge-production-schema"), [], { env: preflightEnv })
-  check("Rust preflight blocks before 0079/0080", blocked.status !== 0 && blocked.stderr.includes("blocked promotion"), { status: blocked.status })
+  check(`Rust preflight blocks before ${appended}`, blocked.status !== 0 && blocked.stderr.includes("blocked promotion"), { status: blocked.status })
   const branchBefore = app(branchApp, "schema", appUrl)
-  check("rewrite TS preflight blocks before 0079/0080", !branchBefore.ready && branchBefore.preflight.includes("blocked promotion"), branchBefore)
+  check(`rewrite TS preflight blocks before ${appended}`, !branchBefore.ready && branchBefore.preflight.includes("blocked promotion"), branchBefore)
 
   // 4. The rewrite's public migrations, appended after main's.
   const migrated = app(branchApp, "migrate", appUrl)
-  check("rewrite migrations appended", migrated.receipts === 81, { receipts: migrated.receipts })
+  check("rewrite migrations appended", migrated.receipts === branchEntries.length && branchEntries.slice(0, mainEntries.length).every((entry, i) => entry.tag === mainEntries[i].tag && entry.when === mainEntries[i].when), { receipts: migrated.receipts, expected: branchEntries.length })
   const selection = sql(appUrl, "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='thread_model_preferences_selection_check'")
   const kinds = sql(appUrl, "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname='desktop_release_artifacts_kind_check'")
   const signature = sql(appUrl, "SELECT count(*) FROM information_schema.columns WHERE table_name='desktop_release_artifacts' AND column_name='updater_signature'")
   check(
-    "0079 and 0080 present",
+    `${appended} present`,
     !selection.includes("selected_connection_id IS NULL") && kinds.includes("tar.gz") && signature === "1",
     { selection, kinds }
   )
@@ -286,7 +296,7 @@ async function rehearse() {
   const mainAfter = app(mainApp, "schema", appUrl)
   check("main still accepts the expanded schema", mainAfter.ready && mainAfter.preflight === "verified", mainAfter)
   const verified = run(bin("forge-production-schema"), [], { env: preflightEnv })
-  check("Rust preflight passes after 0079/0080", verified.status === 0 && verified.stdout.includes("Verified"), { status: verified.status })
+  check(`Rust preflight passes after ${appended}`, verified.status === 0 && verified.stdout.includes("Verified"), { status: verified.status })
   const migratedSnapshot = snapshot(appUrl, ["public", "drizzle"])
   const migrationDiff = changed(before, migratedSnapshot)
   check("public data unchanged by the migrations", isDeepStrictEqual(migrationDiff, ["drizzle.__drizzle_migrations"]), { changed: migrationDiff })
@@ -484,7 +494,8 @@ async function rehearse() {
   const restoredSchemas = sql(`${server}/forge_app_restored`, "SELECT count(*) FROM pg_namespace WHERE nspname='forge_hosted'")
   check("restored app database has no forge_hosted schema", restoredSchemas === "0")
   const restoredMain = app(mainApp, "schema", `${server}/forge_app_restored`)
-  check("main accepts the restored database", restoredMain.ready && restoredMain.manifest === 79, restoredMain)
+  check("main accepts the restored database", restoredMain.ready && restoredMain.manifest === mainEntries.length, restoredMain)
+  check("identity guards unchanged by cutover and restore", Number(sql(`${server}/forge_app_restored`, "SELECT count(*) FROM pg_trigger WHERE tgname='forge_immutable_identity' AND NOT tgisinternal")) === guards, { guards })
 }
 
 let failed = false

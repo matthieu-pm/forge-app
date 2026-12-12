@@ -23,7 +23,7 @@ None of these is decided. The recommendation is what the rehearsal supports.
 | D2 | How traffic moves from TS to Rust on `app.forgenow.tech`. | A reverse proxy or edge rewrite that flips in seconds and flips back the same way. Not a DNS change, whose TTL makes rollback slow. |
 | D3 | Live switch or maintenance window. | Live switch. Both apps run on the same schema at once (rehearsed: each reads the other's writes). Only background jobs must run on exactly one side (phase 3). |
 | D4 | Agent transport. Each transport refuses the other's cursors; `forge-hosted eve-import` (5b, PR #87) moves EVE threads to native. | Agent phase 1 (phase 3 here) uses `FORGE_RUST_AGENT_TRANSPORT=eve` against the existing EVE deployment. Agent phase 2, the native switch and import, is phase 5: separately authorized, after a rehearsal on a copy of production. |
-| D5 | Migration policy on main. Main's migrator refuses a journal with rows it does not have, so once 0079/0080 are in production, main cannot migrate until it carries them. | Merge the two migration files (and only them) into main before phase 1, and freeze new migrations on main until TS is retired. |
+| D5 | Migration policy on main. Main's migrator refuses a journal with rows it does not have, so once the rewrite's two migrations are in production, main cannot migrate until it carries them. | Merge the two migration files (and only them) into main before phase 1, renumbered and re-timestamped after main's last migration (see "Migration numbering"), and freeze new migrations on main until TS is retired. |
 | D6 | Desktop signing and release. | Developer ID identity of the Electron team, notarization credentials, a production updater keypair and CI changes, all per the 4e list. Each is its own [AUTH]. |
 | D7 | When to stop publishing the Electron Squirrel `zip`. | Keep publishing it until the Electron fleet is gone. Dropping it needs the four-artifact rule relaxed; decide later, separately. |
 | D8 | Where cutover backups live and for how long. They hold user data. | Neon branch plus an encrypted `pg_dump` in a private bucket, kept until TS is retired and 30 days after. |
@@ -100,25 +100,61 @@ exactly this (step 12).
 
 ## Order of operations
 
+### Migration numbering
+
+The rewrite adds two expand-only migrations: `agent_auto_connection_preference`
+and `desktop_updater_artifacts`. On the rewrite branch they are 0079 and 0080.
+Main has since added `0079_immutable_identity_coverage` (#88), so at the next
+main merge they become 0080 and 0081. Below, "the rewrite's migrations" means
+those two, under whatever numbers they have after the last main merge.
+
+Their journal timestamps (`when`) must also move after main's last one. Main's
+0079 is `1797034110972`, which is later than both of the rewrite's (`1794355200000`
+and `1796947200000`). This was rehearsed (see the rewrite log) with the
+rewrite's migrations left unchanged, on a database migrated by today's main:
+
+- drizzle's migrator applies only migrations newer than the last receipt. It
+  exits successfully and applies **nothing**. The schema stays as it was.
+- Rust readiness then reports `SCHEMA_NOT_READY`, and `forge-production-schema`
+  blocks, because the receipts are not a prefix of the rewrite's manifest.
+- The guarded release migrator refuses outright, because the timestamps are
+  not strictly increasing.
+
+So the main merge must:
+
+1. Take main's `0079_snapshot.json` and journal entries as they are.
+2. Rename the rewrite's two SQL files to 0080 and 0081. Give them `when`
+   values later than main's last entry, in order.
+3. Regenerate the drizzle snapshots with `drizzle-kit`, so 0080 chains from
+   main's 0079.
+4. Regenerate `migrations.generated.json` (`bun scripts/write-readiness-manifest.ts`),
+   which Rust embeds at build time.
+
+The same applies to every main migration added before the freeze. Re-check the
+order after each main merge.
+
 ### Phase 0: freeze and preflight
 
 1. Announce the window. Freeze deploys of main and of the rewrite.
 2. Confirm D1 to D5 and D8 are signed off.
 3. Take both backups.
 4. Read-only preflight on production: the migration journal has exactly main's
-   79 receipts (`select count(*) from drizzle.__drizzle_migrations`), and
-   `forge-production-schema` reports `BLOCKED` for 0079/0080 as it should
-   **[AUTH]** (read-only, but it connects to production).
+   N receipts (`select count(*) from drizzle.__drizzle_migrations`; N is 80
+   today, 0000 to 0079), the last one is main's last journal entry, and
+   `forge-production-schema` reports `BLOCKED` for the rewrite's migrations as
+   it should **[AUTH]** (read-only, but it connects to production).
 
-### Phase 1: expand the schema (0079, 0080)
+### Phase 1: expand the schema (the rewrite's two migrations)
 
-Both migrations are expand-only. 0079 relaxes a check on
-`thread_model_preferences` (auto mode may keep a preferred connection). 0080
-adds the `tar.gz` artifact kind and `updater_signature`. Main's code still
+Both migrations are expand-only. `agent_auto_connection_preference` relaxes a
+check on `thread_model_preferences` (auto mode may keep a preferred
+connection). `desktop_updater_artifacts` adds the `tar.gz` artifact kind and
+`updater_signature`. Main's code still
 works on the expanded schema: its readiness, preflight and issue reads passed
 in the rehearsal.
 
-1. Main carries 0079/0080 per D5 **[SIGN-OFF]**.
+1. Main carries the rewrite's two migrations per D5, numbered and timestamped
+   after its own (see "Migration numbering") **[SIGN-OFF]**.
 2. Run the guarded migrator from a clean checkout of the approved revision
    **[AUTH]**:
 
@@ -129,14 +165,17 @@ in the rehearsal.
    FORGE_MIGRATION_HOST=<direct host> \
    FORGE_MIGRATION_DATABASE=neondb \
    FORGE_MIGRATION_SOURCE_REVISION=<approved sha> \
-   FORGE_MIGRATION_EXPECTED_COUNT=79 \
-   FORGE_MIGRATION_EXPECTED_HASH=<hash of receipt 79> \
+   FORGE_MIGRATION_EXPECTED_COUNT=<N> \
+   FORGE_MIGRATION_EXPECTED_HASH=<hash of receipt N> \
    DATABASE_URL_UNPOOLED=<direct url, from the secret store> \
    bun run db:migrate
    ```
 
-3. Verify: 81 receipts, `forge-production-schema` exits 0, TS
-   `/api/health/ready` still `READY`.
+3. Verify: N + 2 receipts, `forge-production-schema` exits 0, TS
+   `/api/health/ready` still `READY`. Check the two new constraints directly
+   (`thread_model_preferences_selection_check`,
+   `desktop_release_artifacts_kind_check`): a migrator that skipped them still
+   exits 0.
 
 TS keeps serving all traffic. Phase 1 can sit for days.
 
@@ -329,8 +368,8 @@ minutes:
 1. **Traffic back to TS** **[AUTH]**. Flip the switch back. Turn TS crons on
    and Rust job runners off in one step. Data stays: TS reads what Rust wrote
    (rehearsed: main read the issue Rust created). The schema stays expanded;
-   main's code works on it. Do not try to revert 0079 or 0080: rows written
-   under the relaxed 0079 rule would make the old check fail.
+   main's code works on it. Do not try to revert the rewrite's migrations: rows
+   written under the relaxed selection rule would make the old check fail.
 2. **Back to the EVE transport** (after agent phase 2 only) **[AUTH]**. Set
    `FORGE_RUST_AGENT_TRANSPORT=eve`. If `forge_hosted` must go, `drop schema
    forge_hosted cascade` leaves every public table unchanged (rehearsed). Take
