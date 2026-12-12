@@ -150,7 +150,7 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
     )
     // FOR-50 checks issue-template statuses against the team workflow; projects skip that.
     await pool.query(
-      "INSERT INTO public.team_templates(id,workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,$3,'{\"kind\":\"project\"}',$4)",
+      'INSERT INTO public.team_templates(id,workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,$3,\'{"kind":"project"}\',$4)',
       [template, w[0], team[1], user]
     )
     for (let i = 0; i < label.length; i++)

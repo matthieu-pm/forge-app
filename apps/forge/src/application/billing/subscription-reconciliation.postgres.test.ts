@@ -395,7 +395,10 @@ describe.skipIf(!connection)(
         userId: owner,
         workspaceRole: "owner",
         scopes: null,
-        authentication: { kind: "session", sessionId: await liveSession(id, owner) },
+        authentication: {
+          kind: "session",
+          sessionId: await liveSession(id, owner),
+        },
       }
       const module = await import("./renewal-currency-request.server")
       const value = {
@@ -1047,7 +1050,10 @@ describe.skipIf(!connection)(
           userId: owner,
           workspaceRole: "owner",
           scopes: null,
-          authentication: { kind: "session", sessionId: await liveSession(id, owner) },
+          authentication: {
+            kind: "session",
+            sessionId: await liveSession(id, owner),
+          },
         },
         "plus"
       )
@@ -1769,7 +1775,10 @@ describe.skipIf(!connection)(
         userId: owner,
         workspaceRole: "owner",
         scopes: null,
-        authentication: { kind: "session", sessionId: await liveSession(id, owner) },
+        authentication: {
+          kind: "session",
+          sessionId: await liveSession(id, owner),
+        },
       }
       const current: PlanChangeSubscription = {
         ...providerSubscription(id, starter, {
@@ -1894,7 +1903,10 @@ describe.skipIf(!connection)(
             userId: owner,
             workspaceRole: "owner",
             scopes: null,
-            authentication: { kind: "session", sessionId: await liveSession(id, owner) },
+            authentication: {
+              kind: "session",
+              sessionId: await liveSession(id, owner),
+            },
           },
           "plus"
         )
@@ -1974,7 +1986,10 @@ describe.skipIf(!connection)(
             userId: owner,
             workspaceRole: "owner",
             scopes: null,
-            authentication: { kind: "session", sessionId: await liveSession(id, owner) },
+            authentication: {
+              kind: "session",
+              sessionId: await liveSession(id, owner),
+            },
           },
           "http://localhost:3000"
         )
@@ -2169,7 +2184,10 @@ describe.skipIf(!connection)(
           userId: owner,
           workspaceRole: "owner",
           scopes: null,
-          authentication: { kind: "session", sessionId: await liveSession(id, owner) },
+          authentication: {
+            kind: "session",
+            sessionId: await liveSession(id, owner),
+          },
         },
         "http://localhost:3000"
       )
@@ -2731,7 +2749,10 @@ describe.skipIf(!connection)(
           userId: owner,
           workspaceRole: "owner",
           scopes: null,
-          authentication: { kind: "session", sessionId: await liveSession(id, owner) },
+          authentication: {
+            kind: "session",
+            sessionId: await liveSession(id, owner),
+          },
         },
         "http://localhost:3000"
       )
@@ -2862,7 +2883,10 @@ describe.skipIf(!connection)(
         userId: owner,
         workspaceRole: "owner",
         scopes: null,
-        authentication: { kind: "session", sessionId: await liveSession(id, owner) },
+        authentication: {
+          kind: "session",
+          sessionId: await liveSession(id, owner),
+        },
       }
       let current: Provider.ProviderSubscription = {
         id: paid.subscriptionId,
@@ -2937,7 +2961,10 @@ describe.skipIf(!connection)(
         userId: owner,
         workspaceRole: "owner",
         scopes: null,
-        authentication: { kind: "session", sessionId: await liveSession(id, owner) },
+        authentication: {
+          kind: "session",
+          sessionId: await liveSession(id, owner),
+        },
       }
       const update = vi.fn()
       const get = vi.fn(async () => {

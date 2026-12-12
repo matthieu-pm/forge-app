@@ -48,7 +48,9 @@ const server = Bun.serve({
     },
     message(ws, message) {
       const chunk =
-        typeof message === "string" ? Buffer.from(message) : Buffer.from(message)
+        typeof message === "string"
+          ? Buffer.from(message)
+          : Buffer.from(message)
       if (ws.data.pending) ws.data.pending.push(chunk)
       else ws.data.socket.write(chunk)
     },

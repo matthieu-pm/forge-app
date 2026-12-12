@@ -1,10 +1,10 @@
 import { neonConfig } from "@neondatabase/serverless"
 import { DATABASE_TARGETS } from "./database-targets"
 import {
+  MigrationSafetyError,
   assertMigrationTarget,
   disposableLocalRun,
   isLoopbackHost,
-  MigrationSafetyError,
 } from "./serialized-migrations"
 import type {
   DisposableLocalTarget,
@@ -65,8 +65,8 @@ function useDisposableLocalProxy() {
  * Anything else gets the staging target, so `assertMigrationTarget` rejects it
  * exactly as before.
  */
-export function isolatedTestTarget<E extends StagingTargetName>(
-  environment: E,
+export function isolatedTestTarget<TEnvironment extends StagingTargetName>(
+  environment: TEnvironment,
   connection: string | undefined
 ): GuardedTarget {
   if (!connectsToLoopback(connection))
