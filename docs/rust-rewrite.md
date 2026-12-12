@@ -123,7 +123,8 @@ gate pass.
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Passed |
 | 4e1 | Desktop release, update and operator routes | Passed |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Passed for the integration gate; interactive packaged checks skipped (see 4e) |
-| 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
+| 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | In progress |
+| 5a | Local fixtures for Neon-guarded suites | Passed. The Neon phase is mandatory in the gate since milestone 5 merged main, which fixed the 3 failures it found (see 5a and 5) |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
 Rust workspace tests, Rust formatting and Clippy. Database, browser, live-provider
@@ -153,8 +154,7 @@ bun run rewrite:verify
 `BETTER_AUTH_URL` and `BETTER_AUTH_SECRET` configured, the host also serves the
 ported email authentication/session and workspace routes. Verification mail uses
 `RESEND_API_KEY` and `RESEND_FROM_EMAIL`; tests inject a local capture adapter.
-Readiness returns 503 until the whole application is implemented and qualified;
-these routes do not represent a completed rewrite.
+`/api/health/ready` applies the reference readiness checks (milestone 5).
 
 ## Evidence
 
@@ -4138,7 +4138,8 @@ under the existing `desktop/v{version}/darwin/{arch}/` prefix, registered with
 minisign `.sig` file. The server checks its shape and never verifies it; the
 app's embedded updater public key does.
 
-Schema: `0080_desktop_updater_artifacts.sql` is an expand-only migration. It
+Schema: `0081_desktop_updater_artifacts.sql` (0080 until milestone 5's main
+merge) is an expand-only migration. It
 widens `desktop_release_artifacts_kind_check` to `tar.gz` and adds a nullable
 `updater_signature`. A check constraint allows the signature on `tar.gz` rows
 only and requires it there. Drizzle's `schema.ts`, snapshot, journal and
@@ -4146,14 +4147,15 @@ only and requires it there. Drizzle's `schema.ts`, snapshot, journal and
 drift. Keeping bundles in the same table means the 3b7 desktop retention
 cleanup and the unique `object_key` cover them without changes. The
 TypeScript reference reads and writes are unaffected. Because the manifest now
-includes 0080, the production preflight blocks promotion until 0080 is
-applied.
+includes this migration, the production preflight blocks promotion until it
+is applied.
 
 Rewrite-branch migrations must be renumbered after main's on each main merge.
-They are currently `0079_agent_auto_connection_preference.sql` and
-`0080_desktop_updater_artifacts.sql`; each renumbering also updates its
-snapshot, journal entry, `migrations.generated.json` and the reference
-inventory.
+They are currently `0080_agent_auto_connection_preference.sql` and
+`0081_desktop_updater_artifacts.sql`, after main's
+`0079_immutable_identity_coverage.sql`. Each renumbering also updates its
+snapshot, journal entry (with a `when` later than main's last),
+`migrations.generated.json` and the reference inventory.
 
 Promotion rules: the source's four artifacts stay required. A release that
 carries any `tar.gz` must carry both, or promotion fails with
@@ -4288,8 +4290,10 @@ Updater (`src/updater.rs`):
   navigation delegate does not implement
   `webView:didFailProvisionalNavigation:withError:` or
   `webView:didFailNavigation:withError:`.
-  - At the first window, the host adds both methods to wry's delegate class.
-    It then sets each webview's delegate again, because WebKit records a
+  - At the first window, the host adds both methods to the class of the
+    webview's live delegate. It takes the class from the delegate object
+    because objc2 registers wry's class under a generated, version-specific
+    name. It then sets the delegate again, because WebKit records a
     delegate's optional methods when the delegate is set.
   - A watched window starts on `about:blank` and loads its route only after the
     observer is attached, so a failed first page is also reported.
@@ -4299,17 +4303,34 @@ Updater (`src/updater.rs`):
     caused by Forge's own navigation decisions.
   - Other failures show Electron's warning: "Forge couldn’t reach the
     application server.", with the error description underneath, and the
-    buttons Retry and Close Window. Retry loads the failing URL again when it
-    is on the application origin, and otherwise reloads.
+    buttons Retry and Close Window. The warning is a sheet on the failing
+    window, as with Electron's `showMessageBox(window, …)`. Retry loads the
+    failing URL again (`NSErrorFailingURLKey`) when it is on the application
+    origin, and otherwise reloads. Each reported failure is also logged to
+    stderr.
   - Differences from Electron: a window gets at most one prompt at a time
     instead of stacked boxes. Electron's dialog `title` is not shown on macOS,
     so it is dropped.
   - Unit tests cover the ignored codes, the retry target, both answers,
     windows that closed before or during the prompt, and one prompt per
     window.
-  - Not yet compiled or run: builds are on hold for the integration run. The
-    packaged check still to do is stopping the app origin and checking the
-    prompt, Retry and Close Window.
+  - The round 2 integration gate ran these 6 tests at `1f40c17`. Packaged
+    runs then found two bugs, both now fixed: a hardcoded class name, and a
+    missing failing URL. After the fixes, `cargo clippy -p forge-desktop
+    --all-targets -- -D warnings` passes and `cargo test -p forge-desktop`
+    passes 102 tests (`.forge/rust-rewrite/milestone-4e-load-failure-checks.log`).
+  - Packaged check (`.forge/rust-rewrite/milestone-4e-load-failure.log`). The
+    HTTPS front was stopped while the Rust server kept running:
+    - a warm `forge://inbox/load-failure` was reported as `NSURLErrorDomain
+      -1004`;
+    - a second link while the warning was open logged the failure but did not
+      add a second prompt;
+    - a cold start of the fixed build reported
+      `https://localhost:47443/` as the failing URL.
+  - Quitting through an Apple Event is refused (`-128`) while the sheet is
+    open, as AppKit does for any sheet.
+  - Not yet checked: the warning's appearance and its Retry and Close Window
+    buttons. Those need Screen Recording and Accessibility.
 
 Release scripts: `prepare-candidate.ts --host tauri [--bundle-dir]` takes the
 Tauri bundle. It zips `Forge.app` with `ditto` for Squirrel and adds
@@ -4369,14 +4390,35 @@ not passes:
   verified, and relaunches were done by quitting through an Apple Event);
 - screenshots and screen recordings.
 
-React UI rendering in WKWebView has not been checked yet. The checks above
-used the fixture page in place of the React UI. 4b (#80) is now merged into
-this branch. With `FORGE_ACCEPTANCE_UI=react`, the harness has the Rust server
-serve `apps/forge/dist/spa` through `FORGE_SPA_DIR` and forwards every path to
-it, WebSocket upgrades included. The desktop CSP layer wraps the SPA fallback,
-so the React document gets the same policy. The bundles under test were built
-before the build-year copyright was added, so they carry the static
-`Copyright © Forge`.
+React UI in WKWebView, non-interactive part. The checks above used the
+fixture page. 4b (#80) is now merged into this branch. With
+`FORGE_ACCEPTANCE_UI=react`, the harness has the Rust server serve
+`apps/forge/dist/spa` (`bun run build:spa`) through `FORGE_SPA_DIR`, and the
+HTTPS front forwards every path to it, WebSocket upgrades included. A rebuilt
+0.1.0 bundle (`Copyright © 2026 Forge`) was launched against it. Results, from
+`4e-acceptance/env/requests.jsonl`:
+
+- `/inbox` and `/` came back as the React `index.html` with the desktop CSP
+  and `vary: user-agent`.
+- WKWebView loaded every module script, the stylesheets and the Geist font
+  with 200s.
+- The app called `/api/workspace/auth-state` and `/api/auth/get-session`,
+  then loaded the sign-in route's chunks, including
+  `desktop-auth-capability`. So the React UI recognized the desktop host and
+  routed a signed-out session to sign-in.
+- One 404, `/img/Logo%20Forge.png`, was a 4b bug, not a desktop one:
+  `forge-server/src/spa.rs` looked files up by the raw request path. It now
+  percent-decodes each segment before the lookup. A segment that decodes to
+  `/`, `\`, NUL, `.`, `..` or invalid UTF-8 refuses the path, and the
+  component and canonical-root checks run on the decoded form. The tests cover
+  the logo, `%2e%2e` in both cases, encoded slashes and backslashes, NUL and
+  invalid UTF-8. Against the live server, the logo now returns 200
+  `image/png`, and `%2e%2e` paths sent directly to Rust return 404 or the
+  index fallback, never a file outside the build
+  (`.forge/rust-rewrite/milestone-4e-spa-decoding.log`).
+
+Not yet checked: how the React UI looks and behaves in the window. That needs
+screenshots and input.
 
 Workarounds in the harness only:
 
@@ -4385,9 +4427,9 @@ Workarounds in the harness only:
   accept it. TLS verification is off for the loopback upload process only.
 - `stage-release.ts` adds x64 placeholders, because this Mac builds arm64 only
   and a release needs both architectures.
-- Building the DMG left a copy of `Forge.app` in `/Applications`. It came from
-  `bundle_dmg.sh`'s Applications link. That copy was removed and
-  unregistered.
+- The first DMG build left a copy of `Forge.app` in `/Applications`. That
+  copy was removed and unregistered. The three later bundle runs did not
+  repeat it, so its cause is unconfirmed.
 
 Left for a real release. Each item needs separate authorization:
 
@@ -4498,3 +4540,590 @@ sign-in, restart recovery, the ChatGPT plan OAuth flow, a real Codex runtime,
 notification clicks, update-dialog buttons and screenshots. They stay skips. On
 this result, 4b, 4d and 4e1 are marked Passed, and 4e is marked Passed for the
 gate with those packaged checks still listed as skipped.
+
+### Milestone 5
+
+Work in progress. This section grows as each part lands.
+
+#### Environment-gated reference suites
+
+Every gate so far has skipped 607 JS tests in 31 files. Each file was run on
+its own to count them (`vitest run <file>`, no fixture variables set):
+
+| Group | Files | Tests | What they need |
+| --- | --- | --- | --- |
+| Neon staging branch, URL variables | `member-capacity` 17, `subscription-reconciliation` 62, `usage-ledger` 23, `workspace-trial` 12, `team-capacity` 23, `team-visibility` 6, `serialized-migrations` 3, `integration-fixtures` 1, `database-release-rehearsal` 2 | 149 | A `postgresql://` URL that passes `assertMigrationTarget` or `assertIsolatedTestConnection` |
+| Neon staging branch, credential files | `commands` 24, `documents` 20, `imports` 43, `definitions` 19, `issues` 147, `loops` 41, `monitor` 6, `initiatives` 7, `projects` 17, `preferences` 12, `profiles` 10, `resource-authorization` 13, `team-resources` 13, `template-application` 11, `saved-views` 14, `tenant-integrity` 21, `uploads` 19, `file-delivery` 7 | 444 | A JSON credential file whose URL passes the same guards for one of the staging-derived targets in `database-targets.ts` |
+| Live staging providers | `staging-providers.integration` 4, `vercel-artifact-blob-store.integration` 1, `private-files.acceptance` 7 | 12 | Staging provider credentials (below) |
+| Local browser | `file-preview.browser` 2 | 2 | `FORGE_FILE_BROWSER_TESTS=1` and Playwright's Chromium and Firefox |
+
+The 593 database tests are not just waiting for a local URL. Their guards
+accept only the registered Neon staging branch: the exact direct host
+(`ep-blue-shadow-zauhwkjz.c-2.eu-west-2.aws.neon.tech`), port 5432,
+`sslmode=require` or `verify-full`, the expected database name, and a
+`neon.branch_id` setting equal to `br-autumn-union-za0opf1e`. They connect
+through `@neondatabase/serverless` over WebSockets, so plain local Postgres
+would also need a Neon-compatible WebSocket proxy. Passing these guards locally
+would mean impersonating staging, which this milestone does not do. Running
+them against a local cluster needs a new loopback "disposable local" target
+kind in the guards. That is a change to a safety guard, so it was sent to the
+orchestrator for the user's decision rather than made here.
+
+The 12 live-provider tests stay skipped. Running them needs, each with separate
+authorization:
+
+- `vercel-artifact-blob-store.integration`: `FORGE_STAGING_BLOB_TEST_TOKEN`, a
+  read-write token for the staging private Blob store `store_HCogFKvO1n2cbJw7`.
+- `private-files.acceptance`: the same token, plus
+  `FORGE_FILE_STORAGE_TEST_DATABASE_FILE` for the staging
+  `forge_file_storage_acceptance_v2` database,
+  `FORGE_FILE_STORAGE_TEST_MANIFEST`, and two runs with
+  `FORGE_FILE_STORAGE_TEST_PHASE=writer` then `reader`.
+- `staging-providers.integration`: `FORGE_STAGING_PROVIDER_TEST_ENV`, a JSON
+  file with the registered staging provider credentials
+  (`STAGING_INTEGRATIONS`, including `POLAR_ACCESS_TOKEN`), whose digests must
+  match `staging-credentials.ts`.
+
+Local browser suite: after `playwright install chromium-headless-shell
+firefox` (Playwright 1.62.1), `FORGE_FILE_BROWSER_TESTS=1 vitest run
+src/application/files/file-preview.browser.test.ts` passed 2 of 2 (Chromium
+and Firefox block active HTML and SVG previews). Log:
+`.forge/rust-rewrite/milestone-5-file-preview-browser.log` (exit 0).
+
+#### Readiness
+
+`/api/health/ready` returned a fixed 503 until now. It now runs the
+reference's `checkWebReadiness` boundaries in the same order, with the same
+codes and 5-second bound per check, against the server's own pool:
+
+1. configuration: the deployment profile and the `app` service configuration
+   (`CONFIGURATION_INVALID`);
+2. database: `SELECT 1` (`DATABASE_UNAVAILABLE`; a host without a database is
+   never ready);
+3. schema: every migration receipt in `migrations.generated.json`, in order.
+   When native agent delivery is composed, `forge_hosted` must also verify
+   (`SCHEMA_NOT_READY`);
+4. runtime, when agents are enabled: the runtime's `/health/ready` must answer
+   `READY`. With `FORGE_RUST_AGENT_TRANSPORT=native` this probes
+   `FORGE_NATIVE_AGENT_RUNTIME_URL` instead of the EVE deployment
+   (`RUNTIME_UNAVAILABLE`);
+5. storage, when private Blob storage is configured (`STORAGE_UNAVAILABLE`).
+
+A host built without operations settings still answers 503
+`CONFIGURATION_INVALID`. The operations monitor uses the same function, so
+its fallback page now also covers `forge_hosted` and the native runtime.
+
+Native runtime (`forge-agent-runtime`):
+
+- `/health/ready` keeps the reference order. The EVE runtime owned no SQL pool,
+  but the native runtime owns its private journal, so its database check runs
+  `SELECT 1` and its schema check requires exactly this build's journal
+  migrations (version 8).
+- `/eve/v1/health` (GET and HEAD) now exists. EVE answers it unconditionally
+  with `{"ok":true,"status":"ready","workflowId":…}`; the staging environment
+  check reads it as runtime readiness. The native runtime answers the same
+  shape, with `workflowId` `forge-native-runtime`, only when its readiness is
+  `READY`, and 503 `{"ok":false,"status":"unavailable"}` otherwise.
+- The old `/ready` placeholder (503 `rewrite-not-qualified`) is removed.
+
+Tests: a routed web test covers ready, invalid configuration, no database, an
+unreachable database, and a native runtime that is ready or not, checking that
+the native origin is the one probed. A runtime test covers a migrated journal,
+a reachable database without the journal, an unreachable database and invalid
+configuration. The runtime CLI test now expects `READY` and `/eve/v1/health`
+from the real binary on a migrated journal, and 404 for `/ready`. Run through
+`scripts/test-rust-postgres.py --test operations --test configuration --test
+health`: 41 passed, 0 failed
+(`.forge/rust-rewrite/milestone-5-readiness-tests.log`). Clippy on
+`forge-server` and `forge-agent-runtime`, all targets: exit 0
+(`.forge/rust-rewrite/milestone-5-readiness-clippy.log`).
+
+#### Migration rehearsal
+
+`node scripts/rehearse-rust-cutover.mjs` rehearses the move from main's
+TypeScript app to the Rust server on a disposable loopback PostgreSQL cluster,
+then both rollbacks. It needs a detached, installed checkout of main
+(`git worktree add --detach .forge/m5-main origin/main`, then `bun install`).
+The helper `apps/forge/scripts/rust-cutover-rehearsal.mjs` is copied into that
+checkout for the run, so every "main" step runs main's own code. Main's Neon
+driver reaches the local cluster through a loopback WebSocket bridge, as
+`serve-sla-acceptance.mjs` already does. No `.env` file, provider key or
+registered Neon target is read.
+
+Migration order: main (`ae700c3`, after #85 and #88) has 80 migrations, 0000
+to `0079_immutable_identity_coverage`. Main's 0079 adds the FOR-31
+`forge_immutable_identity` guard to 25 more tables (106 guards in all). This
+branch merged main and renumbered its own two migrations after it:
+`0080_agent_auto_connection_preference` and `0081_desktop_updater_artifacts`,
+with journal timestamps later than main's 0079 (`1797120000000` and
+`1797206400000`). Their snapshots are re-chained to main's 0079 snapshot, which
+has the same structure as 0078 because it only adds triggers. The first 80
+journal entries are byte-identical to main's. Drizzle's migrator, which writes
+the same receipts as the guarded release migrator, applies only those two on
+top of main's journal. The rehearsal now reads the receipt counts from both
+journals instead of hard-coding them.
+
+Before the merge, the same rehearsal ran from the unmerged branch against
+`ae700c3`, and 8 checks failed. Its 0079/0080 had earlier timestamps than
+main's 0079. Drizzle's migrator then exited 0 and applied nothing (80
+receipts, schema unchanged). Rust readiness reported `SCHEMA_NOT_READY`, and
+the production preflight blocked. The guarded release migrator would refuse
+the same order ("timestamps must be strictly increasing"). The runbook's
+"Migration numbering" section turns this into a rule for every main merge.
+Log: `.forge/rust-rewrite/milestone-5-rehearsal-unmerged.log`.
+
+Steps and results (run on `f4ac1a0`, which includes main `ae700c3`, #86 and #84;
+41 checks passed, 0 failed):
+
+1. Main's migrator applies 80 migrations, and its 106 identity guards are in
+   place. Main's readiness and production preflight accept them.
+2. Main's own commands seed the data: two users with Better Auth password
+   hashes, one workspace, two teams (`createTeam`), six issues
+   (`createCanonicalIssue`) and three comments (`commandIssueComment`). An
+   EVE-era agent thread with an EVE session ID and a completed run is written
+   with SQL, because no EVE deployment runs here. Main's `readCanonicalIssues`
+   reads all six back.
+3. Backups: `pg_dump -Fc` of the app database (public, drizzle and, after
+   cutover, `forge_hosted`) and, separately, the runtime database.
+4. Before the rewrite's migrations, Rust's `forge-production-schema` and the
+   rewrite's TypeScript preflight both block promotion with the `BLOCKED`
+   message.
+5. The rewrite's migrator applies exactly 0079 and 0080 (81 receipts). The new
+   selection check and the `tar.gz` kind and `updater_signature` column are
+   present. The rewrite's readiness and preflight pass. Main's readiness and
+   preflight still pass on the expanded schema. Every one of the 107 tables
+   has the same row count and content digest as before, except the receipt
+   table.
+6. `forge-hosted migrate` runs twice (idempotent) and `verify` passes. Public
+   data is unchanged. `forge-agent-runtime migrate` runs twice on the separate
+   runtime database, which ends at journal versions 1 to 8.
+7. With the EVE transport and no EVE deployment, Rust readiness reports 503
+   `RUNTIME_UNAVAILABLE`, as it should.
+   Agent phase 1 (the runbook's traffic switch) then runs against main's own
+   EVE runtime: `services/agent-runtime` from the main checkout, built with
+   `eve build` and started with `eve start` on a loopback port in fixture mode
+   (`EVE_EVAL_FIXTURE_MODE=true`, `FORGE_ENVIRONMENT=development`). Rust with
+   `FORGE_RUST_AGENT_TRANSPORT=eve` and `EVE_AGENT_RUNTIME_URL` pointing at it
+   reports `READY`, serves main's issue snapshot and lists the EVE-era thread.
+   A new thread's turn runs end to end through EVE: `run.created`,
+   `run.routing-resolved` (runtime kind `eve`), `run.started`,
+   `assistant.delta`, `assistant.message`, `run.usage` (source `eve`) and
+   `run.completed`. Fixture mode bypasses Forge channel authentication with a
+   fixed principal and answers with a mock model, so channel-token auth and a
+   real provider call are not exercised here. Those stay in the staging
+   qualification. Then, with the native transport and the native runtime
+   running, the runtime reports `READY` and `/eve/v1/health` ready, and the web
+   host reports `READY`.
+8. A user seeded by main signs in on Rust with their password. Rust's
+   `GET /api/workspace/issues` returns the same snapshot as main's
+   `readCanonicalIssues` for the same user: workspace, user, all six records
+   field by field, projects and cycles. One difference is expected. Main
+   orders records by number only, so equal numbers in different teams have no
+   defined order; Rust breaks those ties by id. The check compares in
+   (number, id) order and requires Rust's numbers to be non-decreasing.
+9. Rust lists the EVE-era thread. Under the native transport, a new turn on
+   that thread fails closed over HTTP: the stream ends in `run.failed` with no
+   assistant output and no `run.usage`. The run row ends `failed`, the
+   runtime journal (`forge_runtime`) is unchanged, and the thread keeps its EVE
+   runtime kind and session ID for the later import. The native runtime
+   refuses the EVE cursor ("needs migration"), but that text does not reach the
+   user. The coordinator treats the refusal as a broken stream, posts
+   "connection was interrupted… resumed" once, retries, and then fails with
+   "Forge could not complete this run." That is the reference coordinator's
+   behaviour, so it is left as is and listed as a caveat in the runbook. The
+   unit test `legacy_and_foreign_cursors_and_malformed_approvals_cannot_start_work`
+   covers the runtime side.
+10. Rust accepts a new issue after cutover.
+11. Application rollback: with Rust stopped, main's code reads all seven issues,
+    including the one Rust wrote. Dropping `forge_hosted` leaves every public
+    table unchanged.
+12. Restore rollback: both dumps restore into fresh databases. The app database
+    matches the pre-cutover snapshot exactly (80 receipts, no `forge_hosted`),
+    and main's readiness accepts it. The 106 identity guards are still there.
+
+Rust ran under main's identity guards throughout. Agent phase 1 and native
+runs changed run and thread state, Rust created an issue, and main read
+everything back. No guard fired.
+
+Log: `.forge/rust-rewrite/milestone-5-rehearsal.log` (exit 0). Report:
+`.forge/rust-rewrite/milestone-5-rehearsal.json`. The dumps stay in
+`.forge/rust-rewrite/m5-rehearsal/backups/`; the cluster is deleted.
+
+Not rehearsed:
+
+- Importing EVE conversations into the native journal. 5b built it
+  (`forge-hosted eve-import`, PR #87, not merged here). Runbook phase 5 uses
+  its procedure: plan, switch to native, apply, parity, plan again. Running it
+  on a copy of production is a separately authorized rehearsal step.
+- EVE with real channel tokens and a real model. Fixture mode replaces both.
+- A production-sized copy. The data set is small and synthetic. Timing for a
+  real `pg_dump` and for the two migrations is unknown.
+- The guarded production migrator (`runSerializedMigrations`) itself. Its
+  target allowlist only accepts registered Neon branches, and this rehearsal
+  does not impersonate one. The receipts it writes are the same as drizzle's.
+
+Rewrite TypeScript checks after these changes: `bun run typecheck --force` 3 of
+3 (`.forge/rust-rewrite/milestone-5-typecheck.log`); inventory check exit 0.
+
+#### Cutover runbook
+
+[rust-cutover-runbook.md](rust-cutover-runbook.md) gives the production order
+of operations, both backup units, the traffic and job switch, the
+Electron-to-Tauri transition, monitoring, rollback triggers and steps, and
+nine open decisions (D1 to D9). Every production step is marked as needing its
+own authorization. None of it has run against production.
+
+
+#### Browser verification of the SPA served by Rust
+
+`node scripts/spa-local-stack.mjs up --built`: the Rust debug build serves
+`apps/forge/dist/spa` on a loopback port, with a disposable PostgreSQL, the
+fixture agent runtime and local file storage. Recorded with `carbon browser`
+in `.forge/rust-rewrite/milestone-5-browser.mp4`:
+
+- Sign in as a seeded account, then create a workspace.
+- Create a team (`/settings/teams/new`).
+- Create an issue from the team's Backlog with a description and assignee
+  (`PLA-1`), open it, and post a comment.
+- Change the commented issue's status to In Progress, reload, and see it
+  kept. Open it from My issues and set its priority.
+- Send a Forge agent message. The fixture runtime replies.
+
+The browser pass found three defects. None showed up in earlier checks:
+
+1. **Built SPA had no Tailwind utilities.** Tailwind v4 scans from the Vite
+   root, and the SPA config's root is `apps/forge/spa`, so the build never saw
+   the components under `src/`. `styles.css` was 27 KB in every worktree's
+   build and the app rendered unstyled. 4b's styled checks ran on the Vite dev
+   server, which picks up classes from the modules it serves. Fix:
+   `@import "tailwindcss" source("..")` in `src/styles.css`, which pins the
+   base to `apps/forge`, the reference app's own Vite root, so its build is
+   unchanged. The SPA stylesheet is now 297 KB.
+2. **Encoded file names were 404.** `spa.rs` matched the raw request path, so
+   `/img/Logo%20Forge.png` (the sign-in logo) was not found. Paths are now
+   percent-decoded strictly (malformed escapes, non-UTF-8 and NUL are
+   rejected) and the traversal checks apply to the decoded path. #84 fixed
+   the same bug independently, decoding each segment and also refusing an
+   encoded `/` or dot segment. The #84 merge keeps its version and tests, which
+   replace this one (`cargo test -p forge-server --lib spa`: 4 passed).
+3. **Edits to a commented issue failed** ("The issue could not be saved").
+   `contract::Object` mirrors a zod object, but serde_json's `Map::remove`
+   swaps the last entry into the gap under `preserve_order`, so every
+   normalized object came out with scrambled keys. The client's
+   `changesBetween` compares `JSON.stringify` of `comments` before and after
+   `issueSchema.parse`, which emits shape order, so any issue with a comment
+   refused edits before sending a request. Existing tests compare `Value`s,
+   and IndexMap equality ignores order. `Object::finish` now emits the
+   declared order, as zod does. New test
+   `output_follows_the_declared_key_order_like_a_zod_shape`.
+
+The fixture stack's `/api/health/ready` reports `CONFIGURATION_INVALID`.
+That is correct: the stack omits `EVE_AGENT_RUNTIME_URL` and
+`FORGE_AGENT_LOCAL_INGEST_SECRET`, which the reference configuration
+requires. `READY` with full configuration is covered by the rehearsal.
+
+#### Desktop
+
+The interactive 4e items (sign-in through the callback, restart recovery,
+notification click, update dialog buttons, screenshots, React UI in
+WKWebView) belong to the session finishing 4e's packaged checks. Running them
+here would collide with its trusted local CA and port 47444. They are not
+repeated here and are not counted as passes. The non-interactive desktop
+coverage (`forge-desktop` unit and IPC tests, updater feed tests) runs in the
+gate below.
+
+#### Recovery journal on MinIO
+
+3a2b left "live provider qualification pending" for forge-recovery's R2
+deletion journal. `node scripts/qualify-recovery-journal-minio.mjs` now
+qualifies its S3 protocol use against a loopback MinIO server.
+
+- MinIO no longer publishes community binaries (`dl.min.io` answers 410). The
+  script uses the binary from Homebrew's checksummed bottle
+  (`RELEASE.2025-10-15T17-29-55Z`), extracted into the worktree with
+  `brew fetch --force-bottle minio`, with no machine-wide install. MinIO runs
+  on `127.0.0.1` with random credentials and a throwaway data directory, and
+  both are deleted afterwards. No R2 account or credential is read.
+- `R2Journal::with_loopback_endpoint` builds the same client against
+  `http://127.0.0.1:<port>` and accepts nothing else. No configuration path
+  reaches it; `new` and `from_environment` still always target R2. New test
+  `only_a_loopback_http_endpoint_replaces_r2` covers the refusals: https,
+  `localhost`, other hosts, missing, zero or out-of-range ports, paths,
+  userinfo tricks, and the R2 host itself.
+- `tests/minio.rs` (`#[ignore]`, run by the script) checks, in order:
+  1. A prepared, unpublished operation blocks restore with
+     `PublicationPending`.
+  2. `complete` with two chunks restores the events in sequence order and
+     removes the pending marker.
+  3. Replaying the same completion meets HTTP 412 from `If-None-Match: *` on
+     every object and succeeds, because the existing records have the same
+     effect.
+  4. Replaying with a different effect is refused with `Conflict` and changes
+     nothing. A store that ignored `If-None-Match` would fail this.
+  5. An aborted operation contributes no events.
+  6. A journal with another signing key gets `Signature`.
+  7. Wrong credentials get `Unavailable`.
+
+Result: 1 of 1 passed (`.forge/rust-rewrite/milestone-5-recovery-minio.log`,
+exit 0). Clippy on `forge-recovery --all-targets` is clean. Not covered: R2's
+own behaviour and the production bucket's permissions. That needs the R2
+credentials and is a separate authorized step.
+
+`rust/reference-inventory.json` was regenerated: `apps/forge/scripts` gained
+one source file, the rehearsal helper `rust-cutover-rehearsal.mjs`.
+
+#### Gate fix: the runtime's placeholder `/ready`
+
+The first full gate run of this milestone failed one Rust test:
+`forge-agent-runtime --test http`,
+`admission_retries_and_ordered_stream_replay_preserve_ids_without_repeating_generation`.
+It still asserted the run router's old `/ready` placeholder, which always
+answered 503 `rewrite-not-qualified`. This milestone removed that placeholder
+when it added the real `/health/ready` and `/eve/v1/health` on the operations
+router. The assertion now checks that `/ready` is gone (404). Readiness itself
+is asserted in `tests/operations.rs`: 503 when unconfigured or unisolated,
+200 `ready` when configured. The same run also failed the inventory check,
+before the regeneration above. Every other step passed.
+
+#### Main sync and merges
+
+At the orchestrator's request, this branch does the main sync once, for the
+integration run over #83, #84, #86 and #87:
+
+- `origin/main` at `ae700c3` (#85, #88). The rewrite's own migrations were
+  renumbered to 0080 and 0081 (see "Migration rehearsal"). The 4e1 note, the
+  reference inventory and `migrations.generated.json` follow.
+- #86 (5a) at `63b99d8`. Main's #88 carries a port of the same guard, so
+  `isolated-test-database.ts`, `serialized-migrations.ts`,
+  `migrate-disposable-local.ts` and `neon-local-wsproxy.mjs` keep main's code.
+  The two differed only in formatting, import order and a generic's name. Their
+  comments now name both runners, `scripts/test-neon-guarded-postgres.py`
+  (main's) and `scripts/test-reference-postgres.py` (the gate's), which run the
+  same 25 suites. Main fixed the 3 stale suites, so the gate's Neon phase is
+  now on by default. `FORGE_GATE_NEON_GUARDED=0` turns it off, and the run then
+  prints that the suites were SKIPPED and that this is not a pass.
+- #84 (4e follow-ups) at `e3d1757`. 4e2 is still adding interactive results to
+  it. `spa.rs` keeps #84's version.
+
+The inventory was regenerated after the merges. The #86 merge had regenerated
+it while conflicted files were still listed once per merge stage, which gave a
+wrong count. That was corrected in `f4ac1a0`.
+
+5a's numbers before main's fixes (PR #86): 25 files and 567 tests enabled; 540
+passed, 6 failed, 21 not run, all from the 3 stale suites. `uploads` and
+`file-delivery` (26 tests) stay skipped because they write to the live staging
+Blob store. The runbook's live-provider section covers them.
+
+#### Gate status
+
+The integration session runs one quiet gate over #83, #84, #86 and #87, so
+this branch does not run its own after the merges. Before the merges, three
+full runs, on `e47935c`, `2aa35e7` and `373f93d`, gave:
+
+1. Exit 1, with two failures, both later fixed: the stale inventory and the
+   placeholder `/ready` assertion.
+2. Exit 1, with one Rust failure,
+   `managed_native_runtime::queued_older_approvals_wait_for_drain_and_keep_active_authority_and_history`
+   (a generic runtime error, at a load average of about 20). It passed 3 of 3
+   when rerun alone.
+3. Exit 1, with one JS failure, `recurring-issue-settings.test.tsx` ("removes
+   a confirmed deletion…"): a menu item was not found within about 1 s. Rust
+   passed 1,032 tests, with 1 ignored (the MinIO test). The JS test passed 3
+   of 3 when rerun alone. The branch's only TS change is the Tailwind
+   `source` line.
+
+A fourth run died in the 02:13 reboot. No run on this branch has exited 0.
+Logs: `.forge/rust-rewrite/milestone-5-rewrite-verify{,-final,-final2}.log`.
+
+### Milestone 5a
+
+Local fixtures for the Neon-guarded database suites. Milestone 5 found that
+593 of the gate's 607 skipped JS tests, in 27 files, only accept the Neon
+staging branch. With the user's approval, the guards now also accept a
+loopback "disposable local" target that the reference runner creates for each
+run. No test assertion changed.
+
+#### How the guard was widened
+
+`assertMigrationTarget` in `apps/forge/scripts/lib/serialized-migrations.ts`
+takes a new target kind, `disposable-local` (type `DisposableLocalTarget`,
+`branchId: null`). It is accepted only when all of these hold:
+
+- `FORGE_DISPOSABLE_LOCAL_POSTGRES_RUN` is set to a 16-hex-digit run ID. Only
+  `scripts/test-reference-postgres.py` sets it, with a fresh random ID per run.
+  Without it, every local target is rejected.
+- The target host is the literal `127.0.0.1` or `[::1]`. `localhost` and any
+  other name are rejected, so DNS plays no part.
+- The database name is `forge_local_<run ID>_<suffix>`. Databases from another
+  run, or with any other name, are rejected.
+- The URL has an explicit port and no query string or fragment, so no
+  `host=`, `sslmode` or other routing override.
+- No production release is passed; a local target never takes one.
+
+The checked-in targets keep their original type (`MigrationTarget`) and their
+original checks, with or without the opt-in: exact Neon host, port 5432,
+`sslmode=require` or `verify-full`, a `br-` branch ID and the expected
+database. `scripts/migrate-database.ts` is unchanged and cannot name the local
+kind.
+
+`apps/forge/scripts/lib/isolated-test-database.ts` adds the shared helper:
+
+- `isolatedTestTarget(environment, connection)` returns the checked-in target
+  exactly as before, unless the connection's host is loopback. Then it builds
+  the local target from the URL, runs `assertMigrationTarget` on it, and points
+  this process's Neon driver at the runner's proxy (`neonConfig.wsProxy`,
+  plain `ws://`). A non-loopback URL never becomes a local target.
+- `assertIsolatedTestConnection` uses the same helper.
+- `verifyIsolatedTestIdentity` checks a local target against the server
+  itself: `current_database()` must match, `neon.branch_id` must be unset,
+  `inet_server_addr()` must be loopback, and the database comment must be
+  `forge-disposable-local:<run ID>`, which the runner writes.
+- Called without a target (as `integration-fixtures.ts` and
+  `database-release-rehearsal.ts` do), it still checks staging, unless the
+  runner opted in and the server reports a loopback address with no Neon
+  branch. The new `defaultIsolatedTestTarget` holds that rule.
+  `applyRehearsalRelease` uses it instead of a hard-coded staging target.
+
+Why it stays safe: staging and production are only ever matched by their
+checked-in identities, unchanged. A local target needs a loopback IP literal,
+a run ID that only the runner sets, and a database name carrying that run ID.
+The server must also confirm loopback and the runner's marker before any
+fixture write. Nothing imitates staging: there is no DNS override, no TLS, and
+no `neon.branch_id` setting (it stays NULL locally). No run connects to
+staging or production.
+
+20 test files changed mechanically: each inline
+`{ environment: X, ...DATABASE_TARGETS[X] }` became
+`isolatedTestTarget(X, <connection>)`, and the `DATABASE_TARGETS` import
+became the helper's import. The other 7 already called
+`assertIsolatedTestConnection` and needed no edit.
+
+Guard tests: `apps/forge/scripts/lib/isolated-test-database.test.ts`, 7 tests.
+They cover a local target accepted with the opt-in; every local target
+rejected without it (including through `runSerializedMigrations` before any
+query); other runs' names, non-loopback hosts (`localhost`, `10.0.0.5`,
+`127.0.0.2`, the staging host), parameters, implicit ports and a production
+release rejected; staging and production behavior unchanged with and without
+the opt-in; and the server-side identity checks.
+
+#### Runner and proxy
+
+`scripts/test-reference-postgres.py` can run a second phase after the existing
+`bun run test`, under the same machine-wide lock and fixed-port wait. By the
+user's decision it is opt-in for now: `FORGE_GATE_NEON_GUARDED=1 bun run
+rewrite:verify` runs it, and the default gate skips it with a printed notice.
+It becomes mandatory (the flag goes away) once `main` fixes the 3 real failures
+below. A separate session ports this runner to `main` and fixes them there.
+The phase works like this:
+
+- One fresh cluster on fixed port 56593, owner `forge_reference_test`.
+- `scripts/neon-local-wsproxy.mjs` on fixed port 56594: a small Bun relay,
+  like Neon's open-source wsproxy, from WebSocket frames to that one Postgres
+  port. It refuses any other `address`. `@neondatabase/serverless` reaches
+  local Postgres through it unchanged.
+- A template database migrated by `apps/forge/scripts/migrate-disposable-local.ts`
+  through the same `runSerializedMigrations` (so `drizzle.__drizzle_migrations`
+  and the recovery triggers match a real migration). The suites assert that
+  ordinary application queries run as the non-owner role
+  `forge_staging_web`, so the runner creates that role in the throwaway cluster
+  with the grants `for41-migrate-acceptance.ts` gives it. No guard trusts role
+  names. The user approved keeping this role, since it only exists in the
+  throwaway cluster.
+- Each suite runs alone, in its own `vitest run`, against its own database
+  copied from the template (or empty, for `serialized-migrations`, which applies
+  the history itself). URL suites get the owner URL; credential-file suites get
+  a JSON file with `connection` and `applicationConnection`.
+  `member-capacity` gets `FORGE_TEST_REUSE_MEMBER_CAPACITY=1`, its documented
+  mode for a database whose capacity triggers already exist.
+
+`python3 scripts/test-reference-postgres.py --neon-guarded-only [file ...]`
+runs only this phase, for local reruns. The gate passes no arguments.
+
+`uploads.postgres` (19) and `file-delivery.postgres` (7) keep the new guard
+but stay skipped: they also write to the staging private Blob store, a live
+provider.
+
+#### Results
+
+| Suites | Files | Tests | Result |
+| --- | --- | --- | --- |
+| Run locally | 25 | 567 | 540 passed, 6 failed, 21 not run (failed `beforeAll`) |
+| Live staging Blob provider | 2 | 26 | Skipped |
+
+The failures are real. Each would fail the same way on staging, because the
+cause is in the current TypeScript reference, not the fixture:
+
+- `subscription-reconciliation.postgres`, 5 tests: they call
+  `getWorkspaceSecuritySnapshot` with `sessionId: "fixture"` and never create
+  that session. FOR-39 (`9d625d7`, 29 Oct) made the snapshot require a live
+  session row, one day after these tests were written (`bada21c`). Each fails
+  with `ApplicationAccessError` from `currentCommandActor`.
+- `issues.postgres`, 1 test ("shares team configuration…"): it expects the
+  saved cycle settings back byte for byte. Since FOR-69 (`45ec47e`, 5 Nov),
+  `saveProductState` adds `"carryover":true` when the input has none.
+- `tenant-integrity.postgres`: its `beforeAll` asserts that every primary-key
+  table has the `forge_immutable_identity` trigger. 25 tables added after
+  FOR-31 (`file_upload_intents` and `saved_views` through `inbox_activity`)
+  have none in the migrations, so the assertion fails and its 21 tests do not
+  run.
+
+These assertions were left unchanged here, by the user's decision. They will be
+fixed on `main` in a separate session.
+
+No Rust comparison path for these suites: they import the TypeScript modules
+directly, and the gate has no step that runs JS suites against the Rust host.
+The Rust side of the same behavior is covered by its own Postgres tests in
+`scripts/test-rust-postgres.py` and the source-fixture checks.
+
+Counts come from the full gate below. `database-release-rehearsal` failed in
+the first local run (`.forge/rust-rewrite/5a-neon-local-first.log`), because
+`applyRehearsalRelease` still hard-coded the staging target. After the
+`defaultIsolatedTestTarget` fix it passes 2 of 2. 22 of 25 files pass; the 3
+failing files are the real failures below.
+
+Guard unit tests: `isolated-test-database.test.ts` 7 of 7,
+`serialized-migrations.test.ts` and the other `scripts/lib` tests pass (131
+passed, 8 environment-skipped). `bun run typecheck` for `apps/forge` passes.
+`rust/reference-inventory.json` was regenerated: the `scripts` area gained one
+source and one test file.
+
+A first gate on `ef772b7` stopped when the machine's disk filled (289 MB
+free; `No space left on device` in the Rust build and the reference step). The
+inventory check also failed then, because it had not been regenerated yet
+(fixed in `fddd5ef`). Log: `.forge/rust-rewrite/5a-gate.log` (exit 1).
+
+Gate: after space was freed and this worktree's `target/` was cleaned,
+`bun run rewrite:verify` on `34a3d74` started at a 1-minute load of 11.6 and
+exited 1 after 17 minutes. With `LC_ALL=en_US.UTF-8`, Python 3.12 and rustup's
+cargo 1.99.1. All 37 source-fixture checks, rustfmt, Clippy, the three
+TypeScript checks and `build:spa` passed. The Rust workspace passed 1,027
+tests with 0 failed and 0 ignored. Reference phase: 3,103 app tests passed
+(3,096 before plus the 7 guard tests) and 607 were skipped, plus 4 more app
+tests, 28 loop scheduler tests and 37 agent runtime tests. No test failed. The
+607 are still skipped in that phase; the Neon-guarded phase then ran 25 files:
+540 passed, 6 failed and 21 did not run, all from the 3 real failures above.
+uploads and file-delivery were reported as skipped. That phase is the step's
+only failure, so the gate exits 1. Log: `.forge/rust-rewrite/5a-gate2.log`
+(exit 1).
+
+After that run, the user made the Neon phase opt-in (`FORGE_GATE_NEON_GUARDED=1`)
+until `main` fixes the 3 failures, and kept the local `forge_staging_web` role.
+
+Gate with the flag off, on `9092c96`: a first run (load 7.6 at the start,
+rising above 18) exited 1 on 7 JS tests. All 7 were 5-second timeouts in React
+UI suites this change does not touch: `upcoming-cycle`, `review-detail`,
+`project-detail` and `preferences-settings`. All 7 passed in the next run,
+started a minute later. Log: `.forge/rust-rewrite/5a-gate3.log` (exit 1). The
+rerun started at a 1-minute load of 9.9 and exited 0 in 9 minutes. All 37
+source-fixture checks, rustfmt, Clippy, the three TypeScript checks and
+`build:spa` passed. Rust: 1,027 passed, 0 failed, 0 ignored. JS: 3,103 app
+tests passed and 607 were skipped, plus 4, 28 and 37. No test failed. The
+runner printed that the Neon-guarded phase was skipped. Log:
+`.forge/rust-rewrite/5a-gate4.log` (exit 0).
+
+Neon phase with the flag on, on `9092c96`:
+`FORGE_GATE_NEON_GUARDED=1 python3 scripts/test-reference-postgres.py` ran
+both phases. The first phase: 3,103 passed, 607 skipped, 0 failed. The
+Neon-guarded phase: 22 of 25 files, 540 passed, 6 failed, 21 not run, exactly
+the 3 real failures above. uploads and file-delivery were reported as skipped.
+Log: `.forge/rust-rewrite/5a-neon-flag-on.log` (exit 1, as expected).

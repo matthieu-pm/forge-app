@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { schemaIsReady } from "../operations/readiness-schema"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import { subscriptionAccess } from "./subscription-access"
 import type { Actor } from "@/application/actor"
@@ -69,10 +69,7 @@ describe.skipIf(!connection)("durable workspace trials in PostgreSQL", () => {
     return { id, start, end }
   }
   beforeAll(async () => {
-    const target = {
-      environment: "staging" as const,
-      ...DATABASE_TARGETS.staging,
-    }
+    const target = isolatedTestTarget("staging", connection)
     assertMigrationTarget(connection!, target)
     neonConfig.webSocketConstructor = WebSocket
     pool = new Pool({ connectionString: connection, max: 8 })

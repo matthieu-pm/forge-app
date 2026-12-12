@@ -12,7 +12,7 @@ import {
   it,
   vi,
 } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import type { IssueRelationshipKind } from "@/lib/issue-relationship-contract"
 import type { IssueChanges } from "@/lib/canonical-issue-edit-contract"
@@ -126,7 +126,7 @@ describe.skipIf(!file)("FOR-41 real PostgreSQL acceptance", () => {
           : autoAssignmentFile
             ? "auto-assignment-acceptance"
             : "issue-creation-acceptance"
-    const target = { environment, ...DATABASE_TARGETS[environment] } as const
+    const target = isolatedTestTarget(environment, connection)
     assertMigrationTarget(connection, target)
     assertMigrationTarget(
       applicationConnection.replace("-pooler.", "."),
@@ -797,8 +797,9 @@ describe.skipIf(!file)("FOR-41 real PostgreSQL acceptance", () => {
       expectedRevision: 0,
     }
     await product.saveProductState(actor, input)
+    // FOR-69 persists the carryover policy, defaulting to on, when a client omits it.
     expect((await product.readProductState(f.actors[1])).entries[0].value).toBe(
-      input.value
+      JSON.stringify({ ...JSON.parse(input.value), carryover: true })
     )
     await expect(
       product.saveProductState(f.actors[1], {

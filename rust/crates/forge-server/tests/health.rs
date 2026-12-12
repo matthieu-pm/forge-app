@@ -27,7 +27,7 @@ async fn live_is_available_without_product_dependencies() {
 }
 
 #[tokio::test]
-async fn readiness_does_not_claim_unmigrated_features_work() {
+async fn a_host_without_operations_settings_or_a_database_is_never_ready() {
     let response = forge_server::router()
         .oneshot(
             Request::get("/api/health/ready")

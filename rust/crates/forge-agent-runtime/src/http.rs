@@ -128,15 +128,6 @@ pub fn router(host: Host, secret: String) -> crate::Result<Router> {
             "/health",
             get(|| async { Json(json!({"ok":true,"service":"forge-native-runtime"})) }),
         )
-        .route(
-            "/ready",
-            get(|| async {
-                (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(json!({"ok":false,"reason":"rewrite-not-qualified"})),
-                )
-            }),
-        )
         .route("/native/v1/runs/{run}", post(admit).get(status))
         .route("/native/v1/conversations/{id}", get(conversation))
         .route("/native/v1/runs/{run}/resume", post(resume))

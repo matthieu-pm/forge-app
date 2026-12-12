@@ -94,6 +94,13 @@ impl LoadFailures {
         if !is_reportable(failure) || !window.exists() {
             return None;
         }
+        eprintln!(
+            "Forge could not load {} in {label}: {} ({} {})",
+            failure.url.as_deref().unwrap_or("the page"),
+            failure.description,
+            failure.domain,
+            failure.code
+        );
         // A window that keeps failing while its prompt is open needs no second one.
         if !self
             .prompting
@@ -203,17 +210,14 @@ pub mod webkit {
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
     use objc2::{ffi, msg_send, sel};
-    use objc2_foundation::{NSError, NSString, ns_string};
+    use objc2_foundation::{NSError, NSString, NSURL, ns_string};
 
     use super::{LoadFailure, Observer};
 
-    /// The navigation delegate class `wry` declares for every webview.
-    const DELEGATE_CLASS: &std::ffi::CStr = c"WryNavigationDelegate";
-
     /// Observers by `WKWebView` address, with their window label.
     static OBSERVERS: Mutex<Vec<(usize, String, Observer)>> = Mutex::new(Vec::new());
-    /// `Some(true)` once both methods were added to the delegate class.
-    static INSTALLED: Mutex<Option<bool>> = Mutex::new(None);
+    /// Delegate classes by address, and whether both methods were added.
+    static INSTALLED: Mutex<Vec<(usize, bool)>> = Mutex::new(Vec::new());
 
     type DidFail = unsafe extern "C-unwind" fn(
         *mut AnyObject,
@@ -249,11 +253,19 @@ pub mod webkit {
     }
 
     fn failure_from(error: &NSError) -> LoadFailure {
-        let url = error
-            .userInfo()
+        // WebKit names the failed page with an NSURL; some errors also carry
+        // the string form.
+        let info = error.userInfo();
+        let url = info
             .objectForKey(ns_string!("NSErrorFailingURLStringKey"))
             .and_then(|value| value.downcast::<NSString>().ok())
-            .map(|value| value.to_string());
+            .map(|value| value.to_string())
+            .or_else(|| {
+                info.objectForKey(ns_string!("NSErrorFailingURLKey"))
+                    .and_then(|value| value.downcast::<NSURL>().ok())
+                    .and_then(|value| value.absoluteString())
+                    .map(|value| value.to_string())
+            });
         LoadFailure {
             domain: error.domain().to_string(),
             code: error.code() as i64,
@@ -262,16 +274,16 @@ pub mod webkit {
         }
     }
 
-    /// Adds the failure methods to wry's delegate class once it exists. A
-    /// newer wry that implements them keeps its own, and this reports false.
-    fn install() -> bool {
+    /// Adds the failure methods to the delegate's class, once per class. The
+    /// class is taken from the live delegate because objc2 registers wry's
+    /// under a generated, version-specific name. A newer wry that implements
+    /// the methods keeps its own, and this reports false.
+    fn install(class: &AnyClass) -> bool {
+        let address = class as *const AnyClass as usize;
         let mut installed = INSTALLED.lock().expect("install lock");
-        if let Some(result) = *installed {
-            return result;
+        if let Some((_, result)) = installed.iter().find(|(known, _)| *known == address) {
+            return *result;
         }
-        let Some(class) = AnyClass::get(DELEGATE_CLASS) else {
-            return false;
-        };
         // SAFETY: `did_fail` matches the `v@:@@@` signature registered with it.
         let imp = unsafe { std::mem::transmute::<DidFail, Imp>(did_fail) };
         let mut added = true;
@@ -295,29 +307,39 @@ pub mod webkit {
                 "Forge cannot report page load failures: the webview delegate already handles them."
             );
         }
-        *installed = Some(added);
+        installed.push((address, added));
         added
     }
 
     /// Sends the failures of the `WKWebView` at `webview` to `observer`. Call
     /// on the main thread, before the window's first real navigation.
     pub fn observe(webview: *mut c_void, label: &str, observer: Observer) -> bool {
-        if webview.is_null() || !install() {
+        if webview.is_null() {
             return false;
         }
-        OBSERVERS.lock().expect("observers lock").push((
-            webview as usize,
-            label.to_string(),
-            observer,
-        ));
+        let address = webview as usize;
         // SAFETY: `webview` is the live WKWebView Tauri handed to `with_webview`.
         let webview = unsafe { &*(webview as *const AnyObject) };
+        // SAFETY: `navigationDelegate` is a WKWebView property getter.
+        let delegate: Option<Retained<AnyObject>> =
+            unsafe { msg_send![webview, navigationDelegate] };
+        let Some(delegate) = delegate else {
+            eprintln!(
+                "Forge cannot report page load failures: the webview has no navigation delegate."
+            );
+            return false;
+        };
+        if !install(delegate.class()) {
+            return false;
+        }
+        OBSERVERS
+            .lock()
+            .expect("observers lock")
+            .push((address, label.to_string(), observer));
         // WebKit records which optional methods a delegate implements when the
         // delegate is set, so set wry's delegate again.
-        unsafe {
-            let delegate: Option<Retained<AnyObject>> = msg_send![webview, navigationDelegate];
-            let _: () = msg_send![webview, setNavigationDelegate: delegate.as_deref()];
-        }
+        // SAFETY: the same delegate object, which wry keeps alive.
+        let _: () = unsafe { msg_send![webview, setNavigationDelegate: &*delegate] };
         true
     }
 

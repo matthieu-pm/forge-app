@@ -189,7 +189,8 @@ fn claims(kind: Kind, payload: Value) -> Result<Value> {
             .map_err(|_| TokenError)?;
     }
     for key in keys
-        .into_iter()
+        .iter()
+        .copied()
         .filter(|k| ["runId", "threadId", "tokenId", "connectionId", "artifactId"].contains(k))
     {
         o.required(key, c::uuid).map_err(|_| TokenError)?;
