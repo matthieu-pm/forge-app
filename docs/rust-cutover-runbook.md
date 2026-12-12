@@ -50,6 +50,33 @@ None of these is decided. The recommendation is what the rehearsal supports.
    unknown. The branch is a new entry in `database-targets.ts` with an
    expiry, as earlier releases did.
 5. Owners on call for the whole window: database, web, desktop release.
+6. Live-provider qualification on staging (below), each suite under its own
+   authorization.
+
+## Live-provider qualification on staging
+
+Twelve reference tests need real staging accounts and stayed skipped in
+milestone 5. Skipped is not passed. Run them against the Rust deployment's
+staging configuration before phase 3. Each line needs separate authorization
+**[AUTH]**, and every credential comes from the secret store, never a file in
+the repository.
+
+| Suite | Tests | Needs |
+| --- | --- | --- |
+| `scripts/lib/staging-providers.integration.test.tsx` | 4 | `FORGE_STAGING_PROVIDER_TEST_ENV`: a JSON file with the registered staging credentials. Their SHA-256 digests must match `staging-credentials.ts`. `OPENAI_API_KEY` drives one small response through the authenticated managed model proxy. `RESEND_API_KEY` sends synthetic mail only to Resend's test destination. `POLAR_ACCESS_TOKEN` reads only the registered Polar sandbox organization. `FORGE_GOOGLE_MEET_CLIENT_ID` and `FORGE_GOOGLE_MEET_CLIENT_SECRET` build Google authorization with the exact staging callback. `FORGE_ZOOM_CLIENT_ID` and `FORGE_ZOOM_CLIENT_SECRET` are digest-checked too. |
+| `vercel-artifact-blob-store.integration` | 1 | `FORGE_STAGING_BLOB_TEST_TOKEN`: a read-write token for the staging private Blob store `store_HCogFKvO1n2cbJw7`. |
+| `private-files.acceptance` | 7 | The same Blob token, `FORGE_FILE_STORAGE_TEST_DATABASE_FILE` for the staging `forge_file_storage_acceptance_v2` database, `FORGE_FILE_STORAGE_TEST_MANIFEST`, and two runs: `FORGE_FILE_STORAGE_TEST_PHASE=writer`, then `reader`. |
+
+Vercel Blob qualification for Rust: the Blob suites above exercise the
+reference adapter. The Rust file adapter has no live run yet. With the same
+staging token **[AUTH]**, deploy Rust to staging, upload, download and delete
+a private file through the Rust routes, and confirm the object appears in and
+leaves `store_HCogFKvO1n2cbJw7`. Never use a production Blob token for this.
+
+The recovery journal's S3 protocol use (conditional writes, listing, signed
+records) is qualified locally against MinIO; see "Recovery journal on MinIO"
+under Milestone 5 in [rust-rewrite.md](rust-rewrite.md). The production R2
+bucket and its credentials are not exercised by that run.
 
 ## Backups
 
@@ -121,8 +148,11 @@ TS keeps serving all traffic. Phase 1 can sit for days.
    `RUNTIME_UNAVAILABLE` means it cannot reach the EVE runtime; fix that
    before going on.
 3. Smoke test on the Rust host's private URL with an internal account: sign
-   in, list issues, open one, post a comment, open a document, download a
-   file, start an agent run. Compare the issue list with TS for the same user.
+   in, list issues, open one, post a comment, change the status of an issue
+   that has comments, open a document, download a file, start an agent run.
+   Compare the issue list with TS for the same user. Pages must render styled
+   from the deployed `dist/spa` build, not a dev server; milestone 5 found an
+   unstyled production build that the dev server hid.
 
 ### Phase 3: switch traffic
 
@@ -245,6 +275,5 @@ minutes:
   schema, because only the native runtime uses the hosted delivery queue.
   Phase 5 step 1 must come before step 4, or readiness reports
   `SCHEMA_NOT_READY`. The EVE transport does not need `forge_hosted`.
-- Live-provider checks (Polar, Resend, LiveKit, model providers, R2) were not
-  rerun against real accounts in this milestone; see the credential list under
-  Milestone 5 in [rust-rewrite.md](rust-rewrite.md).
+- Live-provider checks were not run against real accounts in milestone 5.
+  "Live-provider qualification on staging" lists exactly what each needs.

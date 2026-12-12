@@ -34,6 +34,30 @@ pub struct JournalConfig {
 
 impl R2Journal {
     pub fn new(config: JournalConfig) -> Result<Self, JournalError> {
+        let endpoint = format!("https://{}.r2.cloudflarestorage.com", config.account_id);
+        Self::build(config, endpoint)
+    }
+
+    /// The same journal against a loopback S3-compatible server, for the
+    /// MinIO qualification only (`scripts/qualify-recovery-journal-minio.mjs`).
+    /// It accepts nothing but `http://127.0.0.1:<port>`, and no configuration
+    /// path reaches it, so a deployment always writes to R2.
+    #[doc(hidden)]
+    pub fn with_loopback_endpoint(
+        config: JournalConfig,
+        endpoint: &str,
+    ) -> Result<Self, JournalError> {
+        let port = endpoint
+            .strip_prefix("http://127.0.0.1:")
+            .filter(|port| port.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|port| port.parse::<u16>().ok());
+        if !port.is_some_and(|port| port != 0) {
+            return Err(JournalError::Shape);
+        }
+        Self::build(config, endpoint.to_owned())
+    }
+
+    fn build(config: JournalConfig, endpoint: String) -> Result<Self, JournalError> {
         let hex_id = |value: &str| {
             value.len() == 32
                 && value
@@ -56,10 +80,7 @@ impl R2Journal {
         let sdk = aws_sdk_s3::config::Builder::new()
             .behavior_version_latest()
             .region(Region::new("auto"))
-            .endpoint_url(format!(
-                "https://{}.r2.cloudflarestorage.com",
-                config.account_id
-            ))
+            .endpoint_url(endpoint)
             .credentials_provider(Credentials::new(
                 config.access_key_id,
                 config.secret_access_key,

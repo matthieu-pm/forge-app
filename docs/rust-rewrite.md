@@ -4690,3 +4690,99 @@ Electron-to-Tauri transition, monitoring, rollback triggers and steps, and
 nine open decisions (D1 to D9). Every production step is marked as needing its
 own authorization. None of it has run against production.
 
+
+#### Browser verification of the SPA served by Rust
+
+`node scripts/spa-local-stack.mjs up --built`: the Rust debug build serves
+`apps/forge/dist/spa` on a loopback port, with a disposable PostgreSQL, the
+fixture agent runtime and local file storage. Recorded with `carbon browser`
+in `.forge/rust-rewrite/milestone-5-browser.mp4`:
+
+- Sign in as a seeded account, then create a workspace.
+- Create a team (`/settings/teams/new`).
+- Create an issue from the team's Backlog with a description and assignee
+  (`PLA-1`), open it, and post a comment.
+- Change the commented issue's status to In Progress, reload, and see it
+  kept. Open it from My issues and set its priority.
+- Send a Forge agent message. The fixture runtime replies.
+
+The browser pass found three defects. None showed up in earlier checks:
+
+1. **Built SPA had no Tailwind utilities.** Tailwind v4 scans from the Vite
+   root, and the SPA config's root is `apps/forge/spa`, so the build never saw
+   the components under `src/`. `styles.css` was 27 KB in every worktree's
+   build and the app rendered unstyled. 4b's styled checks ran on the Vite dev
+   server, which picks up classes from the modules it serves. Fix:
+   `@import "tailwindcss" source("..")` in `src/styles.css`, which pins the
+   base to `apps/forge`, the reference app's own Vite root, so its build is
+   unchanged. The SPA stylesheet is now 297 KB.
+2. **Encoded file names were 404.** `spa.rs` matched the raw request path, so
+   `/img/Logo%20Forge.png` (the sign-in logo) was not found. Paths are now
+   percent-decoded strictly (malformed escapes, non-UTF-8 and NUL are
+   rejected) and the traversal checks apply to the decoded path. New test
+   `encoded_file_names_resolve_to_the_decoded_build_file`.
+3. **Edits to a commented issue failed** ("The issue could not be saved").
+   `contract::Object` mirrors a zod object, but serde_json's `Map::remove`
+   swaps the last entry into the gap under `preserve_order`, so every
+   normalized object came out with scrambled keys. The client's
+   `changesBetween` compares `JSON.stringify` of `comments` before and after
+   `issueSchema.parse`, which emits shape order, so any issue with a comment
+   refused edits before sending a request. Existing tests compare `Value`s,
+   and IndexMap equality ignores order. `Object::finish` now emits the
+   declared order, as zod does. New test
+   `output_follows_the_declared_key_order_like_a_zod_shape`.
+
+The fixture stack's `/api/health/ready` reports `CONFIGURATION_INVALID`.
+That is correct: the stack omits `EVE_AGENT_RUNTIME_URL` and
+`FORGE_AGENT_LOCAL_INGEST_SECRET`, which the reference configuration
+requires. `READY` with full configuration is covered by the rehearsal.
+
+#### Desktop
+
+The interactive 4e items (sign-in through the callback, restart recovery,
+notification click, update dialog buttons, screenshots, React UI in
+WKWebView) belong to the session finishing 4e's packaged checks. Running them
+here would collide with its trusted local CA and port 47444. They are not
+repeated here and are not counted as passes. The non-interactive desktop
+coverage (`forge-desktop` unit and IPC tests, updater feed tests) runs in the
+gate below.
+
+#### Recovery journal on MinIO
+
+3a2b left "live provider qualification pending" for forge-recovery's R2
+deletion journal. `node scripts/qualify-recovery-journal-minio.mjs` now
+qualifies its S3 protocol use against a loopback MinIO server.
+
+- MinIO no longer publishes community binaries (`dl.min.io` answers 410). The
+  script uses the binary from Homebrew's checksummed bottle
+  (`RELEASE.2025-10-15T17-29-55Z`), extracted into the worktree with
+  `brew fetch --force-bottle minio`, with no machine-wide install. MinIO runs
+  on `127.0.0.1` with random credentials and a throwaway data directory, and
+  both are deleted afterwards. No R2 account or credential is read.
+- `R2Journal::with_loopback_endpoint` builds the same client against
+  `http://127.0.0.1:<port>` and accepts nothing else. No configuration path
+  reaches it; `new` and `from_environment` still always target R2. New test
+  `only_a_loopback_http_endpoint_replaces_r2` covers the refusals: https,
+  `localhost`, other hosts, missing, zero or out-of-range ports, paths,
+  userinfo tricks, and the R2 host itself.
+- `tests/minio.rs` (`#[ignore]`, run by the script) checks, in order:
+  1. A prepared, unpublished operation blocks restore with
+     `PublicationPending`.
+  2. `complete` with two chunks restores the events in sequence order and
+     removes the pending marker.
+  3. Replaying the same completion meets HTTP 412 from `If-None-Match: *` on
+     every object and succeeds, because the existing records have the same
+     effect.
+  4. Replaying with a different effect is refused with `Conflict` and changes
+     nothing. A store that ignored `If-None-Match` would fail this.
+  5. An aborted operation contributes no events.
+  6. A journal with another signing key gets `Signature`.
+  7. Wrong credentials get `Unavailable`.
+
+Result: 1 of 1 passed (`.forge/rust-rewrite/milestone-5-recovery-minio.log`,
+exit 0). Clippy on `forge-recovery --all-targets` is clean. Not covered: R2's
+own behaviour and the production bucket's permissions. That needs the R2
+credentials and is a separate authorized step.
+
+`rust/reference-inventory.json` was regenerated: `apps/forge/scripts` gained
+one source file, the rehearsal helper `rust-cutover-rehearsal.mjs`.
