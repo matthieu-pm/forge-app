@@ -49,9 +49,16 @@ async fn run() -> Result<()> {
         .cloned()
         .ok_or(Error("FORGE_AGENT_CHANNEL_SECRET is required."))?;
     let factory = Arc::new(ConfiguredFactory::new(&env)?);
-    let host = Host::new(Store::new(pool), factory, Options::default(), 32, 128)?;
-    let app = http::router(host.clone(), secret)?
-        .merge(operations::router(operations::Settings::new(env.clone())));
+    let host = Host::new(
+        Store::new(pool.clone()),
+        factory,
+        Options::default(),
+        32,
+        128,
+    )?;
+    let app = http::router(host.clone(), secret)?.merge(operations::router(
+        operations::Settings::new(env.clone()).with_journal(pool),
+    ));
     let bind = env
         .get("FORGE_RUST_RUNTIME_BIND")
         .map(String::as_str)

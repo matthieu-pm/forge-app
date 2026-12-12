@@ -1,0 +1,4 @@
+/* The SPA's Vite root is spa/, and Tailwind looks for class names from that
+   root, so the shared components in src/ must be named as a source. */
+@import "../src/styles.css";
+@source "../src";

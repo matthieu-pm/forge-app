@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { put as directPut } from "@vercel/blob/client"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import { STAGING } from "../../../../../packages/environment/staging-environment"
 import type { Actor } from "@/application/actor"
@@ -54,10 +54,7 @@ describe.skipIf(!credentialFile)(
     })
     beforeAll(async () => {
       const c = JSON.parse(readFileSync(credentialFile!, "utf8"))
-      const target = {
-        environment: "file-storage-acceptance" as const,
-        ...DATABASE_TARGETS["file-storage-acceptance"],
-      }
+      const target = isolatedTestTarget("file-storage-acceptance", c.connection)
       assertMigrationTarget(c.connection, target)
       const app = new URL(c.applicationConnection)
       expect(app.hostname.replace("-pooler.", ".")).toBe(target.host)

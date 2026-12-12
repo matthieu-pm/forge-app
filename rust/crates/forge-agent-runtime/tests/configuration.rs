@@ -112,6 +112,7 @@ async fn native_cli_installs_only_when_requested_and_serves_local_health_without
             "public-native-cli-fixture-signing-secret",
         )
         .env("FORGE_APP_ORIGIN", "http://127.0.0.1:9")
+        .env("FORGE_ENVIRONMENT", "development")
         .env("FORGE_FEATURE_AGENT_CODE_MODE", "false")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -146,12 +147,80 @@ async fn native_cli_installs_only_when_requested_and_serves_local_health_without
         response.json::<serde_json::Value>().await.unwrap()["service"],
         "forge-native-runtime"
     );
+    // Migrated journal, reachable database and valid configuration: ready.
+    let response = client
+        .get(format!("http://{address}/health/ready"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({"status":"ok","code":"READY"})
+    );
+    let response = client
+        .get(format!("http://{address}/eve/v1/health"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.json::<serde_json::Value>().await.unwrap()["status"],
+        "ready"
+    );
+    // The placeholder that refused readiness until qualification is gone.
     let response = client
         .get(format!("http://{address}/ready"))
         .send()
         .await
         .unwrap();
-    assert_eq!(response.status(), 503);
+    assert_eq!(response.status(), 404);
     child.kill().await.unwrap();
     child.wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn readiness_requires_a_reachable_journal_with_this_builds_schema() {
+    use forge_agent_runtime::operations::readiness;
+    use forge_core::operations::readiness::Code;
+    let url = std::env::var("FORGE_RUST_RUNTIME_TEST_DATABASE_URL")
+        .expect("Use the disposable PostgreSQL milestone runner");
+    let env: HashMap<String, String> = [
+        ("FORGE_ENVIRONMENT", "development"),
+        ("FORGE_APP_ORIGIN", "http://localhost:3000"),
+        (
+            "FORGE_AGENT_CHANNEL_SECRET",
+            "valid-test-secret-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v.to_owned()))
+    .collect();
+    let migrated = sqlx::PgPool::connect(&url).await.unwrap();
+    forge_agent_runtime::journal::Store::install(&migrated)
+        .await
+        .unwrap();
+    assert_eq!(readiness(&env, Some(&migrated)).await, Code::Ready);
+    // Same server, maintenance database: reachable but without the journal.
+    let mut other = url::Url::parse(&url).unwrap();
+    other.set_path("/postgres");
+    let unmigrated = sqlx::PgPool::connect(other.as_str()).await.unwrap();
+    assert_eq!(
+        readiness(&env, Some(&unmigrated)).await,
+        Code::SchemaNotReady
+    );
+    // Nothing listens on port 9; the lazy pool fails on first use.
+    let unreachable = sqlx::postgres::PgPoolOptions::new()
+        .acquire_timeout(Duration::from_secs(1))
+        .connect_lazy("postgresql://forge@127.0.0.1:9/forge_rust_runtime")
+        .unwrap();
+    assert_eq!(
+        readiness(&env, Some(&unreachable)).await,
+        Code::DatabaseUnavailable
+    );
+    // Configuration is checked first and wins over every other failure.
+    assert_eq!(
+        readiness(&HashMap::new(), Some(&unreachable)).await,
+        Code::ConfigurationInvalid
+    );
 }
