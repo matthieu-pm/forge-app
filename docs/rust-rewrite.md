@@ -4650,19 +4650,33 @@ driver reaches the local cluster through a loopback WebSocket bridge, as
 `serve-sla-acceptance.mjs` already does. No `.env` file, provider key or
 registered Neon target is read.
 
-Migration order: main (`0eec921`) has 79 migrations (0000 to 0078). They are
-byte-identical to the rewrite's first 79, with the same journal timestamps.
-The rewrite appends `0079_agent_auto_connection_preference` and
-`0080_desktop_updater_artifacts`, whose timestamps are later than main's last.
-(0079 originated on the rewrite branch, not on main.) Drizzle's migrator, which
-writes the same receipts as the guarded release migrator, applies only those
-two on top of main's journal.
+Migration order: main (`ae700c3`, after #85 and #88) has 80 migrations, 0000
+to `0079_immutable_identity_coverage`. Main's 0079 adds the FOR-31
+`forge_immutable_identity` guard to 25 more tables (106 guards in all). This
+branch merged main and renumbered its own two migrations after it:
+`0080_agent_auto_connection_preference` and `0081_desktop_updater_artifacts`,
+with journal timestamps later than main's 0079 (`1797120000000` and
+`1797206400000`). Their snapshots are re-chained to main's 0079 snapshot, which
+has the same structure as 0078 because it only adds triggers. The first 80
+journal entries are byte-identical to main's. Drizzle's migrator, which writes
+the same receipts as the guarded release migrator, applies only those two on
+top of main's journal. The rehearsal now reads the receipt counts from both
+journals instead of hard-coding them.
 
-Steps and results (run on `8af4793` plus the phase-1 and fail-closed checks;
-40 checks passed, 0 failed):
+Before the merge, the same rehearsal ran from the unmerged branch against
+`ae700c3`, and 8 checks failed. Its 0079/0080 had earlier timestamps than
+main's 0079. Drizzle's migrator then exited 0 and applied nothing (80
+receipts, schema unchanged). Rust readiness reported `SCHEMA_NOT_READY`, and
+the production preflight blocked. The guarded release migrator would refuse
+the same order ("timestamps must be strictly increasing"). The runbook's
+"Migration numbering" section turns this into a rule for every main merge.
+Log: `.forge/rust-rewrite/milestone-5-rehearsal-unmerged.log`.
 
-1. Main's migrator applies 79 migrations. Main's readiness and production
-   preflight accept them.
+Steps and results (run on `f4ac1a0`, which includes main `ae700c3`, #86 and #84;
+41 checks passed, 0 failed):
+
+1. Main's migrator applies 80 migrations, and its 106 identity guards are in
+   place. Main's readiness and production preflight accept them.
 2. Main's own commands seed the data: two users with Better Auth password
    hashes, one workspace, two teams (`createTeam`), six issues
    (`createCanonicalIssue`) and three comments (`commandIssueComment`). An
@@ -4724,8 +4738,12 @@ Steps and results (run on `8af4793` plus the phase-1 and fail-closed checks;
     including the one Rust wrote. Dropping `forge_hosted` leaves every public
     table unchanged.
 12. Restore rollback: both dumps restore into fresh databases. The app database
-    matches the pre-cutover snapshot exactly (79 receipts, no `forge_hosted`),
-    and main's readiness accepts it.
+    matches the pre-cutover snapshot exactly (80 receipts, no `forge_hosted`),
+    and main's readiness accepts it. The 106 identity guards are still there.
+
+Rust ran under main's identity guards throughout. Agent phase 1 and native
+runs changed run and thread state, Rust created an issue, and main read
+everything back. No guard fired.
 
 Log: `.forge/rust-rewrite/milestone-5-rehearsal.log` (exit 0). Report:
 `.forge/rust-rewrite/milestone-5-rehearsal.json`. The dumps stay in
@@ -4784,8 +4802,10 @@ The browser pass found three defects. None showed up in earlier checks:
 2. **Encoded file names were 404.** `spa.rs` matched the raw request path, so
    `/img/Logo%20Forge.png` (the sign-in logo) was not found. Paths are now
    percent-decoded strictly (malformed escapes, non-UTF-8 and NUL are
-   rejected) and the traversal checks apply to the decoded path. New test
-   `encoded_file_names_resolve_to_the_decoded_build_file`.
+   rejected) and the traversal checks apply to the decoded path. #84 fixed
+   the same bug independently, decoding each segment and also refusing an
+   encoded `/` or dot segment. The #84 merge keeps its version and tests, which
+   replace this one (`cargo test -p forge-server --lib spa`: 4 passed).
 3. **Edits to a commented issue failed** ("The issue could not be saved").
    `contract::Object` mirrors a zod object, but serde_json's `Map::remove`
    swaps the last entry into the gap under `preserve_order`, so every
@@ -4865,27 +4885,55 @@ is asserted in `tests/operations.rs`: 503 when unconfigured or unisolated,
 200 `ready` when configured. The same run also failed the inventory check,
 before the regeneration above. Every other step passed.
 
-#### Database suites guarded for Neon (milestone 5a)
+#### Main sync and merges
 
-Session 5a ran the 27 suites guarded for Neon against a disposable local
-Postgres (PR #86, not merged into this branch). Its numbers are copied here
-from #86. This milestone did not rerun them, and its gate below does not
-include that phase.
+At the orchestrator's request, this branch does the main sync once, for the
+integration run over #83, #84, #86 and #87:
 
-- 25 files, 567 tests enabled: 540 passed, 6 failed, 21 not run.
-- Still skipped: `uploads` and `file-delivery` (26 tests). They write to the
-  live staging Blob store. The runbook's live-provider section covers them.
-- The 6 failures and 21 tests not run come from 3 suites that are out of date
-  with the current TS reference, not from the fixture:
-  `subscription-reconciliation` (5, fake session ID vs FOR-39),
-  `issues` (1, FOR-69's `carryover` field) and `tenant-integrity` (its
-  `beforeAll` fails on 25 tables without `forge_immutable_identity`, so 21
-  tests do not run).
-- 5a's gate on `34a3d74`: Rust 1,027/1,027, JS reference 3,103 passed and 607
-  skipped, every other step passed. It exits 1 on those 3 suites only.
+- `origin/main` at `ae700c3` (#85, #88). The rewrite's own migrations were
+  renumbered to 0080 and 0081 (see "Migration rehearsal"). The 4e1 note, the
+  reference inventory and `migrations.generated.json` follow.
+- #86 (5a) at `63b99d8`. Main's #88 carries a port of the same guard, so
+  `isolated-test-database.ts`, `serialized-migrations.ts`,
+  `migrate-disposable-local.ts` and `neon-local-wsproxy.mjs` keep main's code.
+  The two differed only in formatting, import order and a generic's name. Their
+  comments now name both runners, `scripts/test-neon-guarded-postgres.py`
+  (main's) and `scripts/test-reference-postgres.py` (the gate's), which run the
+  same 25 suites. Main fixed the 3 stale suites, so the gate's Neon phase is
+  now on by default. `FORGE_GATE_NEON_GUARDED=0` turns it off, and the run then
+  prints that the suites were SKIPPED and that this is not a pass.
+- #84 (4e follow-ups) at `e3d1757`. 4e2 is still adding interactive results to
+  it. `spa.rs` keeps #84's version.
 
-Once #86 merges, `rewrite:verify` exits 1 until those 3 suites are fixed or a
-decision is made about them.
+The inventory was regenerated after the merges. The #86 merge had regenerated
+it while conflicted files were still listed once per merge stage, which gave a
+wrong count. That was corrected in `f4ac1a0`.
+
+5a's numbers before main's fixes (PR #86): 25 files and 567 tests enabled; 540
+passed, 6 failed, 21 not run, all from the 3 stale suites. `uploads` and
+`file-delivery` (26 tests) stay skipped because they write to the live staging
+Blob store. The runbook's live-provider section covers them.
+
+#### Gate status
+
+The integration session runs one quiet gate over #83, #84, #86 and #87, so
+this branch does not run its own after the merges. Before the merges, three
+full runs, on `e47935c`, `2aa35e7` and `373f93d`, gave:
+
+1. Exit 1, with two failures, both later fixed: the stale inventory and the
+   placeholder `/ready` assertion.
+2. Exit 1, with one Rust failure,
+   `managed_native_runtime::queued_older_approvals_wait_for_drain_and_keep_active_authority_and_history`
+   (a generic runtime error, at a load average of about 20). It passed 3 of 3
+   when rerun alone.
+3. Exit 1, with one JS failure, `recurring-issue-settings.test.tsx` ("removes
+   a confirmed deletion…"): a menu item was not found within about 1 s. Rust
+   passed 1,032 tests, with 1 ignored (the MinIO test). The JS test passed 3
+   of 3 when rerun alone. The branch's only TS change is the Tailwind
+   `source` line.
+
+A fourth run died in the 02:13 reboot. No run on this branch has exited 0.
+Logs: `.forge/rust-rewrite/milestone-5-rewrite-verify{,-final,-final2}.log`.
 
 ### Milestone 5a
 
