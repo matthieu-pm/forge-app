@@ -33,18 +33,39 @@ impl Assets {
     }
 
     /// The build file a request path names, if it exists inside the build.
+    /// The path is percent-decoded first (`/img/Logo%20Forge.png`), and the
+    /// traversal checks apply to the decoded form.
     fn file(&self, path: &str) -> Option<PathBuf> {
+        let path = percent_decode(path)?;
         let relative = Path::new(path.trim_start_matches('/'));
         if relative
             .components()
             .any(|part| !matches!(part, Component::Normal(_)))
-            || path.contains('\\')
+            || path.contains(['\\', '\0'])
         {
             return None;
         }
         let candidate = std::fs::canonicalize(self.root.join(relative)).ok()?;
         (candidate.starts_with(&self.root) && candidate.is_file()).then_some(candidate)
     }
+}
+
+/// Strict URL path decoding: a malformed escape or non-UTF-8 result is `None`.
+fn percent_decode(path: &str) -> Option<String> {
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(index + 1..index + 3)?).ok()?;
+            decoded.push(u8::from_str_radix(hex, 16).ok()?);
+            index += 3;
+        } else {
+            decoded.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(decoded).ok()
 }
 
 fn content_type(path: &Path) -> &'static str {
@@ -200,6 +221,30 @@ mod tests {
         );
         let (status, _, body) = get(&state, Method::HEAD, "/favicon.png").await;
         assert_eq!((status, body.as_str()), (StatusCode::OK, ""));
+    }
+
+    #[tokio::test]
+    async fn encoded_file_names_resolve_to_the_decoded_build_file() {
+        let (dir, state) = build();
+        std::fs::create_dir_all(dir.0.join("img")).unwrap();
+        std::fs::write(dir.0.join("img/Logo Forge.png"), "logo").unwrap();
+        let (status, cache, body) = get(&state, Method::GET, "/img/Logo%20Forge.png").await;
+        assert_eq!(
+            (status, cache.as_str(), body.as_str()),
+            (StatusCode::OK, "no-cache", "logo")
+        );
+        for path in [
+            "/img/Logo%2.png",
+            "/img/Logo%zzForge.png",
+            "/img/%ff.png",
+            "/img/a%00.png",
+        ] {
+            let (status, _, _) = get(&state, Method::GET, path).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        }
+        assert_eq!(percent_decode("/a%2Fb%20c"), Some("/a/b c".to_owned()));
+        assert_eq!(percent_decode("/%E2%9C%93"), Some("/✓".to_owned()));
+        assert_eq!(percent_decode("/%E2%9C"), None);
     }
 
     #[tokio::test]

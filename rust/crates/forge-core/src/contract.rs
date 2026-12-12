@@ -5,9 +5,11 @@ use serde_json::{Map, Value};
 #[error("Invalid value for {0}.")]
 pub struct ContractError(pub &'static str);
 pub type Result<T> = std::result::Result<T, ContractError>;
-pub struct Object(Map<String, Value>);
-impl Object {
-    pub fn new(value: Value, keys: &[&str], strict: bool) -> Result<Self> {
+/// A zod-like object parser. Output keys follow the declared key order, as a
+/// zod object's output follows its shape; unknown keys are stripped.
+pub struct Object<'a>(Map<String, Value>, &'a [&'a str]);
+impl<'a> Object<'a> {
+    pub fn new(value: Value, keys: &'a [&'a str], strict: bool) -> Result<Self> {
         let Value::Object(mut v) = value else {
             return Err(ContractError("object"));
         };
@@ -15,7 +17,7 @@ impl Object {
             return Err(ContractError("unknown field"));
         }
         v.retain(|key, _| keys.contains(&key.as_str()));
-        Ok(Self(v))
+        Ok(Self(v, keys))
     }
     pub fn required(
         &mut self,
@@ -48,8 +50,16 @@ impl Object {
         }
         self.required(key, parse)
     }
-    pub fn finish(self) -> Value {
-        Value::Object(self.0)
+    pub fn finish(mut self) -> Value {
+        // `Map::remove` swaps the last entry into the gap under
+        // `preserve_order`, so rebuild in declared order. Clients compare
+        // `JSON.stringify` output, which is order-sensitive.
+        Value::Object(
+            self.1
+                .iter()
+                .filter_map(|key| self.0.remove(*key).map(|value| ((*key).to_owned(), value)))
+                .collect(),
+        )
     }
 }
 pub fn text(v: Value, min: usize, max: usize, trim: bool) -> Result<Value> {
@@ -196,4 +206,29 @@ pub fn icon(v: Value) -> Result<Value> {
     o.required("value", |v| text(v, 1, 100, false))?;
     o.required("color", color)?;
     Ok(o.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn output_follows_the_declared_key_order_like_a_zod_shape() {
+        let mut o = Object::new(
+            json!({"c": "3", "unknown": 0, "a": "1", "d": "4"}),
+            &["a", "b", "c", "d", "e"],
+            false,
+        )
+        .unwrap();
+        o.required("a", string).unwrap();
+        o.default("b", json!("2"), string).unwrap();
+        o.required("c", string).unwrap();
+        o.optional("d", string).unwrap();
+        o.optional("e", string).unwrap();
+        assert_eq!(
+            serde_json::to_string(&o.finish()).unwrap(),
+            r#"{"a":"1","b":"2","c":"3","d":"4"}"#
+        );
+    }
 }
