@@ -220,3 +220,26 @@ it("revalidates workspace-less account loader data before exposing the next acco
     stop()
   }
 })
+
+it("leaves protected routes after another tab signs out", async () => {
+  const { registerProtectedRouteReset } =
+    await import("@/lib/protected-session")
+  const reset = vi.fn().mockResolvedValue(undefined)
+  const stop = registerProtectedRouteReset(reset)
+  try {
+    render(
+      <AccountPreferenceProvider>
+        <Consumer />
+      </AccountPreferenceProvider>
+    )
+    await screen.findByText("Alice private")
+    expect(reset).toHaveBeenCalledTimes(1)
+    mocks.auth.mockResolvedValue({ user: null, session: null, workspace: null })
+    act(() => invalidatePreferenceSession("start"))
+    await act(async () => invalidatePreferenceSession("settled"))
+    // The routes must run again so their guards can send the tab to sign-in.
+    await waitFor(() => expect(reset).toHaveBeenCalledTimes(2))
+  } finally {
+    stop()
+  }
+})
