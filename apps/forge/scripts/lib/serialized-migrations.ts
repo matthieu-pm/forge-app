@@ -12,6 +12,25 @@ type MigrationClient = {
   ) => Promise<{ rows: Array<Record<string, unknown>> }>
 }
 
+/**
+ * Set only by `scripts/test-neon-guarded-postgres.py` to its run ID. Without it,
+ * no disposable local target is accepted.
+ */
+export const DISPOSABLE_LOCAL_RUN_VARIABLE =
+  "FORGE_DISPOSABLE_LOCAL_POSTGRES_RUN"
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "[::1]"])
+
+/**
+ * A database the reference runner created for its current run in a throwaway
+ * loopback cluster. It is never a Neon branch, so `neon.branch_id` is unset.
+ */
+export type DisposableLocalTarget = {
+  environment: "disposable-local"
+  branchId: null
+  host: string
+  database: string
+}
+
 export type MigrationTarget = {
   environment:
     | "staging"
@@ -45,16 +64,57 @@ export type MigrationTarget = {
   database: string
 }
 
+/** Every target the guards accept: a checked-in one or a disposable local one. */
+export type GuardedTarget = MigrationTarget | DisposableLocalTarget
+
 export type ProductionMigrationRelease = {
   sourceRevision: string
   expectedCurrentCount: number
   expectedCurrentHash: string
 }
 
-function assertExpectedTarget(
-  target: MigrationTarget,
+/** The current runner's run ID, or undefined when the runner did not opt in. */
+export function disposableLocalRun(
+  env: Record<string, string | undefined> = process.env
+) {
+  const run = env[DISPOSABLE_LOCAL_RUN_VARIABLE]
+  return run && /^[a-f0-9]{16}$/.test(run) ? run : undefined
+}
+
+export function isLoopbackHost(hostname: string) {
+  return LOOPBACK_HOSTS.has(hostname)
+}
+
+function assertDisposableLocalTarget(
+  target: DisposableLocalTarget,
   release?: ProductionMigrationRelease
 ) {
+  const run = disposableLocalRun()
+  if (!run)
+    throw new MigrationSafetyError(
+      `Disposable local targets require ${DISPOSABLE_LOCAL_RUN_VARIABLE} from the reference runner.`
+    )
+  if (release)
+    throw new MigrationSafetyError(
+      "Disposable local targets never take a production release."
+    )
+  if (target.branchId !== null || !isLoopbackHost(target.host))
+    throw new MigrationSafetyError(
+      "Disposable local targets must be loopback databases without a Neon branch."
+    )
+  // The run ID ties the name to databases this runner created in this run.
+  if (!new RegExp(`^forge_local_${run}_[a-z0-9_]{1,32}$`).test(target.database))
+    throw new MigrationSafetyError(
+      "The disposable local database was not created by this test run."
+    )
+}
+
+function assertExpectedTarget(
+  target: GuardedTarget,
+  release?: ProductionMigrationRelease
+) {
+  if (target.environment === "disposable-local")
+    return assertDisposableLocalTarget(target, release)
   if (
     target.environment === "production" &&
     (!release ||
@@ -84,7 +144,7 @@ function assertExpectedTarget(
 
 export function assertMigrationTarget(
   connection: string,
-  target: MigrationTarget,
+  target: GuardedTarget,
   release?: ProductionMigrationRelease
 ) {
   assertExpectedTarget(target, release)
@@ -98,6 +158,20 @@ export function assertMigrationTarget(
   }
   if (!["postgres:", "postgresql:"].includes(url.protocol))
     throw new MigrationSafetyError("A PostgreSQL connection is required.")
+  if (target.environment === "disposable-local") {
+    // Plain TCP is only ever accepted on loopback, for an explicit port.
+    if (
+      url.hostname !== target.host ||
+      !/^\d+$/.test(url.port) ||
+      url.hash ||
+      url.search ||
+      decodeURIComponent(url.pathname.slice(1)) !== target.database
+    )
+      throw new MigrationSafetyError(
+        "Disposable local connections must name the expected loopback database and port without parameters."
+      )
+    return
+  }
   if (
     (url.port && url.port !== "5432") ||
     url.hash ||
@@ -136,7 +210,7 @@ export function assertMigrationTarget(
 export async function runSerializedMigrations(
   client: MigrationClient,
   migrations: Array<MigrationMeta>,
-  target: MigrationTarget,
+  target: GuardedTarget,
   journalSchema = "drizzle",
   release?: ProductionMigrationRelease
 ) {

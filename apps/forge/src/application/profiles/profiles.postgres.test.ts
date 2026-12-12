@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import type { Actor } from "@/application/actor"
 import type { ProfileCommand } from "@/lib/profile-contract"
@@ -44,10 +44,7 @@ describe.skipIf(!file)("FOR-102 real PostgreSQL acceptance", () => {
       readFileSync(file!, "utf8")
     )
     // Reuse the existing isolated template acceptance database; no schema changes are needed.
-    const target = {
-      environment: "template-acceptance" as const,
-      ...DATABASE_TARGETS["template-acceptance"],
-    }
+    const target = isolatedTestTarget("template-acceptance", connection)
     assertMigrationTarget(connection, target)
     assertMigrationTarget(
       applicationConnection.replace("-pooler.", "."),
