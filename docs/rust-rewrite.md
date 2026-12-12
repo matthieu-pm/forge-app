@@ -124,7 +124,7 @@ gate pass.
 | 4e1 | Desktop release, update and operator routes | Passed |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Passed for the integration gate; interactive packaged checks skipped (see 4e) |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
-| 5a | Local fixtures for Neon-guarded suites | Implemented; gate exits 1 only on 3 real stale-test failures (see 5a) |
+| 5a | Local fixtures for Neon-guarded suites | Passed with the Neon phase opt-in; that phase finds 3 real failures, fixed on `main` (see 5a) |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
 Rust workspace tests, Rust formatting and Clippy. Database, browser, live-provider
@@ -4573,8 +4573,13 @@ the opt-in; and the server-side identity checks.
 
 #### Runner and proxy
 
-`scripts/test-reference-postgres.py` runs a second phase after the existing
-`bun run test`, under the same machine-wide lock and fixed-port wait:
+`scripts/test-reference-postgres.py` can run a second phase after the existing
+`bun run test`, under the same machine-wide lock and fixed-port wait. By the
+user's decision it is opt-in for now: `FORGE_GATE_NEON_GUARDED=1 bun run
+rewrite:verify` runs it, and the default gate skips it with a printed notice.
+It becomes mandatory (the flag goes away) once `main` fixes the 3 real failures
+below. A separate session ports this runner to `main` and fixes them there.
+The phase works like this:
 
 - One fresh cluster on fixed port 56593, owner `forge_reference_test`.
 - `scripts/neon-local-wsproxy.mjs` on fixed port 56594: a small Bun relay,
@@ -4587,7 +4592,8 @@ the opt-in; and the server-side identity checks.
   ordinary application queries run as the non-owner role
   `forge_staging_web`, so the runner creates that role in the throwaway cluster
   with the grants `for41-migrate-acceptance.ts` gives it. No guard trusts role
-  names.
+  names. The user approved keeping this role, since it only exists in the
+  throwaway cluster.
 - Each suite runs alone, in its own `vitest run`, against its own database
   copied from the template (or empty, for `serialized-migrations`, which applies
   the history itself). URL suites get the owner URL; credential-file suites get
@@ -4626,8 +4632,8 @@ cause is in the current TypeScript reference, not the fixture:
   have none in the migrations, so the assertion fails and its 21 tests do not
   run.
 
-These assertions were left unchanged. Fixing them (the tests or the schema) is
-a decision for their owners on `main`.
+These assertions were left unchanged here, by the user's decision. They are
+fixed on `main` in a separate session.
 
 No Rust comparison path for these suites: they import the TypeScript modules
 directly, and the gate has no step that runs JS suites against the Rust host.
@@ -4665,5 +4671,24 @@ uploads and file-delivery were reported as skipped. That phase is the step's
 only failure, so the gate exits 1. Log: `.forge/rust-rewrite/5a-gate2.log`
 (exit 1).
 
-The gate stays at exit 1 until the 3 stale tests or the missing triggers are
-fixed, or their owners decide otherwise. No assertion was weakened to pass.
+After that run, the user made the Neon phase opt-in (`FORGE_GATE_NEON_GUARDED=1`)
+until `main` fixes the 3 failures, and kept the local `forge_staging_web` role.
+
+Gate with the flag off, on `9092c96`: a first run (load 7.6 at the start,
+rising above 18) exited 1 on 7 JS tests. All 7 were 5-second timeouts in React
+UI suites this change does not touch: `upcoming-cycle`, `review-detail`,
+`project-detail` and `preferences-settings`. All 7 passed in the next run,
+started a minute later. Log: `.forge/rust-rewrite/5a-gate3.log` (exit 1). The
+rerun started at a 1-minute load of 9.9 and exited 0 in 9 minutes. All 37
+source-fixture checks, rustfmt, Clippy, the three TypeScript checks and
+`build:spa` passed. Rust: 1,027 passed, 0 failed, 0 ignored. JS: 3,103 app
+tests passed and 607 were skipped, plus 4, 28 and 37. No test failed. The
+runner printed that the Neon-guarded phase was skipped. Log:
+`.forge/rust-rewrite/5a-gate4.log` (exit 0).
+
+Neon phase with the flag on, on `9092c96`:
+`FORGE_GATE_NEON_GUARDED=1 python3 scripts/test-reference-postgres.py` ran
+both phases. The first phase: 3,103 passed, 607 skipped, 0 failed. The
+Neon-guarded phase: 22 of 25 files, 540 passed, 6 failed, 21 not run, exactly
+the 3 real failures above. uploads and file-delivery were reported as skipped.
+Log: `.forge/rust-rewrite/5a-neon-flag-on.log` (exit 1, as expected).
