@@ -148,8 +148,9 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
       "INSERT INTO public.model_connections(id,workspace_id,scope,provider,kind,execution_kind,locality,billing_mode,credential_owner,display_name,created_by_user_id) VALUES($1,$2,'workspace','openai','api-key','forge-native','server-capable','forge-managed','forge-server-vault','Fixture',$3)",
       [connectionId, w[1], user]
     )
+    // FOR-50 checks issue-template statuses against the team workflow; projects skip that.
     await pool.query(
-      "INSERT INTO public.team_templates(id,workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,$3,'{}',$4)",
+      "INSERT INTO public.team_templates(id,workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,$3,'{\"kind\":\"project\"}',$4)",
       [template, w[0], team[1], user]
     )
     for (let i = 0; i < label.length; i++)
@@ -274,9 +275,10 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
         "INSERT INTO public.team_members(workspace_id,team_id,user_id) VALUES($1,$2,$3)",
         [w[0], team[2], user]
       )
+    // Skip FOR-50's issue-property checks so the tenant FK is what rejects it.
     if (tab === "team_templates" || tab === "team_recurring_issues")
       await rejected(
-        `INSERT INTO public.${tab}(workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,'{}',$3)`,
+        `INSERT INTO public.${tab}(workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,'{"kind":"project"}',$3)`,
         [w[0], team[2], user]
       )
     if (tab === "call_connections")
