@@ -33,15 +33,15 @@ impl Assets {
     }
 
     /// The build file a request path names, if it exists inside the build.
-    /// The path is percent-decoded first (`/img/Logo%20Forge.png`), and the
-    /// traversal checks apply to the decoded form.
+    /// The path is percent-decoded first (build files such as
+    /// `img/Logo Forge.png` have spaces), and the checks apply to the decoded
+    /// form.
     fn file(&self, path: &str) -> Option<PathBuf> {
-        let path = percent_decode(path)?;
-        let relative = Path::new(path.trim_start_matches('/'));
+        let decoded = decode_path(path)?;
+        let relative = Path::new(decoded.trim_start_matches('/'));
         if relative
             .components()
             .any(|part| !matches!(part, Component::Normal(_)))
-            || path.contains(['\\', '\0'])
         {
             return None;
         }
@@ -50,22 +50,21 @@ impl Assets {
     }
 }
 
-/// Strict URL path decoding: a malformed escape or non-UTF-8 result is `None`.
-fn percent_decode(path: &str) -> Option<String> {
-    let bytes = path.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(index + 1..index + 3)?).ok()?;
-            decoded.push(u8::from_str_radix(hex, 16).ok()?);
-            index += 3;
-        } else {
-            decoded.push(bytes[index]);
-            index += 1;
+/// Decodes each segment on its own, so an encoded `/` cannot add one. A
+/// segment that decodes to a separator, a NUL, a dot segment or invalid
+/// UTF-8 refuses the whole path.
+fn decode_path(path: &str) -> Option<String> {
+    let mut segments = Vec::new();
+    for segment in path.split('/') {
+        let decoded = percent_encoding::percent_decode_str(segment)
+            .decode_utf8()
+            .ok()?;
+        if decoded.contains(['/', '\\', '\0']) || decoded == "." || decoded == ".." {
+            return None;
         }
+        segments.push(decoded);
     }
-    String::from_utf8(decoded).ok()
+    Some(segments.join("/"))
 }
 
 fn content_type(path: &Path) -> &'static str {
@@ -155,6 +154,8 @@ mod tests {
         std::fs::write(dir.0.join("index.html"), "<div id=forge-app></div>").unwrap();
         std::fs::write(dir.0.join("assets/main-abc.js"), "console.log(1)").unwrap();
         std::fs::write(dir.0.join("favicon.png"), [137, 80]).unwrap();
+        std::fs::create_dir_all(dir.0.join("img")).unwrap();
+        std::fs::write(dir.0.join("img/Logo Forge.png"), "logo").unwrap();
         let state = AppState::default().with_spa(Assets::new(&dir.0).unwrap());
         (dir, state)
     }
@@ -224,27 +225,36 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn encoded_file_names_resolve_to_the_decoded_build_file() {
-        let (dir, state) = build();
-        std::fs::create_dir_all(dir.0.join("img")).unwrap();
-        std::fs::write(dir.0.join("img/Logo Forge.png"), "logo").unwrap();
+    async fn serves_build_files_whose_names_are_percent_encoded() {
+        let (_dir, state) = build();
         let (status, cache, body) = get(&state, Method::GET, "/img/Logo%20Forge.png").await;
         assert_eq!(
             (status, cache.as_str(), body.as_str()),
             (StatusCode::OK, "no-cache", "logo")
         );
+        let (status, _, body) = get(&state, Method::GET, "/assets/main%2Dabc.js").await;
+        assert_eq!((status, body.as_str()), (StatusCode::OK, "console.log(1)"));
+    }
+
+    #[test]
+    fn decoding_refuses_encoded_separators_nuls_and_dot_segments() {
+        assert_eq!(
+            decode_path("/img/Logo%20Forge.png").as_deref(),
+            Some("/img/Logo Forge.png")
+        );
         for path in [
-            "/img/Logo%2.png",
-            "/img/Logo%zzForge.png",
+            "/%2e%2e/secret",
+            "/assets/%2E%2E/secret",
+            "/assets/%2e/main-abc.js",
+            "/assets/..%2fsecret",
+            "/assets/..%2Fsecret",
+            "/assets/..%5csecret",
+            "/img/logo%00.png",
             "/img/%ff.png",
-            "/img/a%00.png",
+            "/..",
         ] {
-            let (status, _, _) = get(&state, Method::GET, path).await;
-            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+            assert_eq!(decode_path(path), None, "{path}");
         }
-        assert_eq!(percent_decode("/a%2Fb%20c"), Some("/a/b c".to_owned()));
-        assert_eq!(percent_decode("/%E2%9C%93"), Some("/✓".to_owned()));
-        assert_eq!(percent_decode("/%E2%9C"), None);
     }
 
     #[tokio::test]
@@ -261,11 +271,23 @@ mod tests {
             format!("/../{name}"),
             format!("/assets/..%2f{name}"),
             format!("/assets/%2e%2e/{name}"),
+            format!("/%2e%2e/{name}"),
+            format!("/%2E%2E/{name}"),
+            format!("/img/..%5c..%5c{name}"),
+            format!("/%2e%2e%2f{name}"),
         ] {
             let (_, _, body) = get(&state, Method::GET, &path).await;
             assert!(!body.contains("outside"), "{path}");
         }
         std::fs::remove_file(secret).unwrap();
+        for path in [
+            "/img/logo%00.png",
+            "/img/%ff.png",
+            "/assets/%2e%2e/main-abc.js",
+        ] {
+            let (status, _, _) = get(&state, Method::GET, path).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        }
         let (status, _, _) = get(&state, Method::POST, "/teams/eng").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _, _) = get(&AppState::default(), Method::GET, "/teams/eng").await;
