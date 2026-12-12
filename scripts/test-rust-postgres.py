@@ -135,6 +135,13 @@ def main():
             if desktop_releases_setup.returncode:
                 print(desktop_releases_setup.stderr, file=sys.stderr)
                 return desktop_releases_setup.returncode
+            # The EVE conversation import scans threads; give it its own app schema.
+            subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_eve_import"], check=True, capture_output=True)
+            eve_import_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_eve_import"
+            eve_import_setup = subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", eve_import_connection], input="\n".join(statements), text=True, capture_output=True)
+            if eve_import_setup.returncode:
+                print(eve_import_setup.stderr, file=sys.stderr)
+                return eve_import_setup.returncode
             # Keep its journal tests independent of the reference app's schema.
             subprocess.run(["psql", "-X", "-v", "ON_ERROR_STOP=1", "--dbname", connection, "-c", "CREATE DATABASE forge_rust_runtime"], check=True, capture_output=True)
             runtime_connection = f"postgresql://forge_rust_test@127.0.0.1:{port}/forge_rust_runtime"
@@ -175,6 +182,7 @@ def main():
             environment["FORGE_RUST_OPERATIONS_TEST_DATABASE_URL"] = operations_connection
             environment["FORGE_RUST_POST_BASELINE_TEST_DATABASE_URL"] = post_baseline_connection
             environment["FORGE_RUST_DESKTOP_RELEASES_TEST_DATABASE_URL"] = desktop_releases_connection
+            environment["FORGE_RUST_EVE_IMPORT_TEST_DATABASE_URL"] = eve_import_connection
             # Extra arguments (for example `-p forge-server --test authentication
             # change_email`) narrow a local rerun; the gate passes none.
             return subprocess.run(["cargo", "test", "--workspace", "--locked", "--no-fail-fast", *sys.argv[1:]], cwd=ROOT, env=environment).returncode

@@ -14,6 +14,7 @@ pub mod desktop_document_policy;
 pub mod desktop_releases;
 pub mod desktop_retention;
 mod documents;
+pub mod eve_import;
 pub mod files;
 mod imports;
 pub mod inbox;
