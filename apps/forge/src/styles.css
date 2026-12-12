@@ -1,6 +1,4 @@
-/* Scan from apps/forge for both builds. The SPA build's Vite root is spa/, so
-   the default base would miss every component under src/. */
-@import "tailwindcss" source("..");
+@import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";

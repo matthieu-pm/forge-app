@@ -4795,10 +4795,15 @@ The browser pass found three defects. None showed up in earlier checks:
    root, and the SPA config's root is `apps/forge/spa`, so the build never saw
    the components under `src/`. `styles.css` was 27 KB in every worktree's
    build and the app rendered unstyled. 4b's styled checks ran on the Vite dev
-   server, which picks up classes from the modules it serves. Fix:
-   `@import "tailwindcss" source("..")` in `src/styles.css`, which pins the
-   base to `apps/forge`, the reference app's own Vite root, so its build is
-   unchanged. The SPA stylesheet is now 297 KB.
+   server, which picks up classes from the modules it serves. This branch
+   first fixed it with `@import "tailwindcss" source("..")` in the shared
+   `src/styles.css`. #84 (`e3d1757`) fixed it independently with a stylesheet
+   used only by the SPA, `spa/styles.css` (`@source "../src"`). That leaves
+   the shared stylesheet and the reference app's build untouched, so this
+   branch keeps #84's fix and reverts its own. After the revert, `build:spa`
+   produces a 296 KB stylesheet with the utilities (`.flex`, `.gap-2`,
+   `.rounded-md`, `.text-muted-foreground`), as it did under this branch's fix
+   (297 KB).
 2. **Encoded file names were 404.** `spa.rs` matched the raw request path, so
    `/img/Logo%20Forge.png` (the sign-in logo) was not found. Paths are now
    percent-decoded strictly (malformed escapes, non-UTF-8 and NUL are
