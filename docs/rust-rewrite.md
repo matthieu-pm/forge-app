@@ -4415,8 +4415,17 @@ HTTPS front forwards every path to it, WebSocket upgrades included. A rebuilt
   index fallback, never a file outside the build
   (`.forge/rust-rewrite/milestone-4e-spa-decoding.log`).
 
-Not yet checked: how the React UI looks and behaves in the window. That needs
-screenshots and input.
+How it looked: the first screenshots showed every page unstyled, in Chromium
+as well as WKWebView. This was a 4b build bug. `vite.spa.config.ts` sets Vite's
+`root` to `spa/`, and `@tailwindcss/vite` looks for class names from that root,
+so `build:spa` never scanned the shared components in `src/` and shipped
+almost no utilities. `spa/styles.css` now imports the shared stylesheet and
+adds `@source "../src"`; the Start reference app's stylesheet is unchanged.
+After rebuilding, the bundle includes a 296 KB `index-*.css`. The sign-in page
+renders the same in Carbon's Chromium browser
+(`.forge/rust-rewrite/4e-evidence/01b-login-carbon-browser.png`) and in the
+packaged app's WKWebView, where the desktop variant offers "Continue in
+browser" (`.forge/rust-rewrite/4e-evidence/02-react-sign-in-wkwebview.png`).
 
 Workarounds in the harness only:
 
