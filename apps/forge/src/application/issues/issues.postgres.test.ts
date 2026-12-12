@@ -797,8 +797,9 @@ describe.skipIf(!file)("FOR-41 real PostgreSQL acceptance", () => {
       expectedRevision: 0,
     }
     await product.saveProductState(actor, input)
+    // FOR-69 persists the carryover policy, defaulting to on, when a client omits it.
     expect((await product.readProductState(f.actors[1])).entries[0].value).toBe(
-      input.value
+      JSON.stringify({ ...JSON.parse(input.value), carryover: true })
     )
     await expect(
       product.saveProductState(f.actors[1], {
