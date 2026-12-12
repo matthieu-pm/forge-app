@@ -18,7 +18,8 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
   const marker = `for31-${randomUUID()}`
   const w = [marker, `${marker}-foreign`]
   const user = `${marker}-owner`,
-    member = `${marker}-member`
+    member = `${marker}-member`,
+    author = `${marker}-author`
   const team = [randomUUID(), randomUUID(), randomUUID()]
   const project = [randomUUID(), randomUUID(), randomUUID()]
   const issue = Array.from({ length: 6 }, () => randomUUID())
@@ -148,8 +149,9 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
       "INSERT INTO public.model_connections(id,workspace_id,scope,provider,kind,execution_kind,locality,billing_mode,credential_owner,display_name,created_by_user_id) VALUES($1,$2,'workspace','openai','api-key','forge-native','server-capable','forge-managed','forge-server-vault','Fixture',$3)",
       [connectionId, w[1], user]
     )
+    // FOR-50 checks issue-template statuses against the team workflow; projects skip that.
     await pool.query(
-      "INSERT INTO public.team_templates(id,workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,$3,'{}',$4)",
+      'INSERT INTO public.team_templates(id,workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,$3,\'{"kind":"project"}\',$4)',
       [template, w[0], team[1], user]
     )
     for (let i = 0; i < label.length; i++)
@@ -166,7 +168,7 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
           [w]
         )
         await pool.query('DELETE FROM public."user" WHERE id=ANY($1::text[])', [
-          [user, member],
+          [user, member, author],
         ])
         expect(
           (
@@ -274,9 +276,10 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
         "INSERT INTO public.team_members(workspace_id,team_id,user_id) VALUES($1,$2,$3)",
         [w[0], team[2], user]
       )
+    // Skip FOR-50's issue-property checks so the tenant FK is what rejects it.
     if (tab === "team_templates" || tab === "team_recurring_issues")
       await rejected(
-        `INSERT INTO public.${tab}(workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,'{}',$3)`,
+        `INSERT INTO public.${tab}(workspace_id,team_id,payload,created_by_user_id) VALUES($1,$2,'{"kind":"project"}',$3)`,
         [w[0], team[2], user]
       )
     if (tab === "call_connections")
@@ -631,6 +634,44 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
         )
       ).rows[0].n
     ).toBe(0)
+  })
+  it("lets a revision author's SET NULL go through while revision identity stays immutable", async () => {
+    const docs = [randomUUID(), randomUUID()],
+      revision = randomUUID()
+    await pool.query(
+      'INSERT INTO public."user"(id,name,email,email_verified) VALUES($1,$1,$2,true)',
+      [author, `${author}@example.test`]
+    )
+    for (const id of docs)
+      await pool.query(
+        "INSERT INTO public.documents(id,workspace_id,title,issue_id) VALUES($1,$2,'fixture',$3)",
+        [id, w[0], issue[0]]
+      )
+    await pool.query(
+      "INSERT INTO public.document_revisions(id,workspace_id,document_id,revision,snapshot,author_id) VALUES($1,$2,$3,1,'{}',$4)",
+      [revision, w[0], docs[0], author]
+    )
+    // ON DELETE SET NULL is an UPDATE, so author_id must stay outside the guard.
+    await pool.query('DELETE FROM public."user" WHERE id=$1', [author])
+    expect(
+      (
+        await pool.query(
+          "SELECT author_id FROM public.document_revisions WHERE id=$1",
+          [revision]
+        )
+      ).rows
+    ).toEqual([{ author_id: null }])
+    for (const [column, value] of [
+      ["id", randomUUID()],
+      ["workspace_id", w[1]],
+      ["document_id", docs[1]],
+      ["revision", 2],
+    ] as const)
+      await rejected(
+        `UPDATE public.document_revisions SET ${column}=$1 WHERE id=$2`,
+        [value, revision],
+        "23514"
+      )
   })
   it("keeps IDs, workspace ownership, and indirect owner paths immutable", async () => {
     const businessRuns = [randomUUID(), randomUUID()],

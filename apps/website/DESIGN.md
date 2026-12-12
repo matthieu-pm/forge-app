@@ -1,44 +1,29 @@
-# Forge hero
+# Forge homepage
 
 ## Brief
-A bounded marketing hero for Forge, the workspace for people and agents. Reference: the user's local video, pale graph paper and dimensional animated ASCII sharks around a calm central message. Substitute humans. Existing app remains a separate application at app.forgenow.tech. English; no invented customers, metrics, or availability claims.
+A product-led, dark marketing homepage for Forge, the issue tracker and agent workspace. Its proportions and section rhythm follow the conventions of leading product-tool homepages: a left-aligned hero over a wide app preview, then sections built from bordered card grids. All copy and visuals are Forge's own, and every product visual is built from the real app's components. English; no invented customers, quotes, metrics, or availability claims.
 
-## Concepts
-| Territory | Idea | Signature | Emotion | Screenshot | Originality / fit / feasibility / portability |
-| --- | --- | --- | --- | --- | --- |
-| Material | Human-readable: human forms rendered in the characters agents work with | Shaded ASCII people walk around real HTML type | Quiet possibility | Human figures orbiting the message | 4 / 5 / 5 / 2 |
-| Name | A digital foundry assembles people from sparks | Characters converge into a person | Energy | An emerging silhouette | 4 / 4 / 3 / 3 |
-| Process | A shared workbench connects people to agents | Moving lines connect human silhouettes | Collaboration | A map of a team | 3 / 5 / 4 / 3 |
-
-Choose Human-readable: closest to the supplied reference and directly expresses Forge's people/agent relationship.
-
-Idea: Human ambition and machine execution share one space.
-Metaphor: Human-readable source code.
-Signature: Procedural people who walk across the page, resolved into shaded ASCII tiles on graph paper.
-Emotion: Calm, curious, quietly alive.
-Motion verb: Walk through.
-Screenshot: A centered two-line headline with large ASCII people walking past and behind it.
+## Structure
+```
+Header      Forge                         Issues · Planning · Agents · Docs and calls | Log in · Sign up
+Hero        two-line headline (52px), Start building · Take the tour              New · announcement pill
+            framed app preview (1312px at 1440): sidebar + grouped issues, floating Ask Forge panel
+            Works with: GitHub, Claude, OpenAI Codex, Google Meet, Microsoft Teams, Zoom
+Issues      3 cards: Triage (working Accept/Decline) · SLAs · Recurring issues
+Planning    2 cards (3:2): Cycles · Projects and milestones
+Agents      2 cards (3:2): Forge Agent run with artifact and approval · Loops (working switches)
+Context     3 cards: Inbox · Documents · Calls
+Platform    3 text columns: Public API · Call imports · macOS app
+Closing     centered two-line headline, Start building · Download for macOS
+Footer      wordmark, Product / App / Account columns
+```
 
 ## System
-Stack: Vite with semantic HTML, CSS, a canvas renderer, and one GSAP ticker. A static marketing surface needs no application runtime or database.
-Palette: ground #fafbf9, ink #202421, muted #646b65, line #e9ece7, accent #52634d, curtain #fafbf9.
-Typography: self-hosted Host Grotesk variable (Google Fonts, OFL), 300 display / 400 body / 500 controls. Canvas uses the local monospace stack for ASCII.
-Grid: 12 columns, 40px desktop / 22px mobile gutters. The graph grid matches the ASCII cell (about 12px desktop, 7px phone), so every tile sits in a square. Headline centered behind a frosted veil; people cross the whole floor and blur as they pass behind the copy.
-Shape: 6px button corners; pill for a small introductory link only.
-People: each body is built in code from spheres (head, hair, torso, limbs, optional coat, skirt, backpack, or bag) with randomised height, build, clothing, and tone. The walk plants each foot for the whole stance phase and moves the body one stride per cycle, so feet do not slide. People enter and leave at the sides; depth is bounded so a head is never cropped.
-Rendering: spheres are drawn into a depth buffer at 3x3 samples per cell, lit from the upper left, then resolved per cell into a tinted tile and a glyph chosen by darkness. Partly covered cells become loose marks, a dotted shadow falls on the floor, and clouds of dashes drift across the empty paper.
-Motion: single time driver from GSAP; slow-motion walk (about 2.5 to 3.2 seconds per stride); 24fps ASCII render budget; pause when hidden/out of view; static reduced-motion scene; no smooth scroll or loader.
-Composition:
-```
-Forge                    context                    Sign in
-     HUMAN                                   HUMAN
-                 Built for humans.
-                 Ready for agents.
-                     description
-                  primary / secondary
-           HUMAN                                 HUMAN
-context                                     motion control
-```
-Phone: three walkers at a smaller cell size, shorter line length, enlarged touch controls.
-Genericness check: removed feature-card grids, glowing gradients, fabricated stats and decorative terminal chrome. The reference-specific ASCII scene carries the entire hero.
-Scope: hero only; native accessible dialog supplies a brief product explanation without inventing extra pages. No public domain deployment as part of this implementation; review the concrete hero first.
+Stack: Vite, React 19, Tailwind 4. `@/` resolves to `apps/forge/src`.
+Containers: text at 1344px max with 32px padding; card grids at 1376px max with 16px padding, so grids sit 32px wider than text.
+Section heading: 32px semibold, white first line and #8a8f98 second line. 192px above each section, 64px to its grid.
+Card grid: 10px radius, hairline dividers from a 1px gap over white/8%. Each card is at least 440px tall: a visual on top, then a caption (17px, bold title and gray sentence) and a round arrow that links to the matching app route.
+Theme: the app's `.dark` tokens with a #08090a page. Accent is the app primary, #5e6ad2.
+Type: Geist Variable, from the app.
+Motion: the hero preview settles from a slight tilt on load; headings and grids fade up once. Both are off for reduced motion.
+Data: `src/data.ts`. Statuses come from the app's `initialTeamStatuses()`. Integration logos are the app's own assets, limited to integrations Forge supports today.

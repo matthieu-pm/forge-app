@@ -4137,7 +4137,8 @@ under the existing `desktop/v{version}/darwin/{arch}/` prefix, registered with
 minisign `.sig` file. The server checks its shape and never verifies it; the
 app's embedded updater public key does.
 
-Schema: `0080_desktop_updater_artifacts.sql` is an expand-only migration. It
+Schema: `0081_desktop_updater_artifacts.sql` (0080 until milestone 5's main
+merge) is an expand-only migration. It
 widens `desktop_release_artifacts_kind_check` to `tar.gz` and adds a nullable
 `updater_signature`. A check constraint allows the signature on `tar.gz` rows
 only and requires it there. Drizzle's `schema.ts`, snapshot, journal and
@@ -4145,14 +4146,15 @@ only and requires it there. Drizzle's `schema.ts`, snapshot, journal and
 drift. Keeping bundles in the same table means the 3b7 desktop retention
 cleanup and the unique `object_key` cover them without changes. The
 TypeScript reference reads and writes are unaffected. Because the manifest now
-includes 0080, the production preflight blocks promotion until 0080 is
-applied.
+includes this migration, the production preflight blocks promotion until it
+is applied.
 
 Rewrite-branch migrations must be renumbered after main's on each main merge.
-They are currently `0079_agent_auto_connection_preference.sql` and
-`0080_desktop_updater_artifacts.sql`; each renumbering also updates its
-snapshot, journal entry, `migrations.generated.json` and the reference
-inventory.
+They are currently `0080_agent_auto_connection_preference.sql` and
+`0081_desktop_updater_artifacts.sql`, after main's
+`0079_immutable_identity_coverage.sql`. Each renumbering also updates its
+snapshot, journal entry (with a `when` later than main's last),
+`migrations.generated.json` and the reference inventory.
 
 Promotion rules: the source's four artifacts stay required. A release that
 carries any `tar.gz` must carry both, or promotion fails with

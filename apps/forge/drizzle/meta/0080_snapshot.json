@@ -1,6 +1,6 @@
 {
-  "id": "e59a344e-8eca-42ec-ae18-ac87f8814f77",
-  "prevId": "9a5e3bd0-1a86-4eae-ac1e-fc05ee512c14",
+  "id": "9a5e3bd0-1a86-4eae-ac1e-fc05ee512c14",
+  "prevId": "4d2201cf-91b6-437a-ba2e-d4ca771fca18",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2937,12 +2937,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "updater_signature": {
-          "name": "updater_signature",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -3015,7 +3009,7 @@
         },
         "desktop_release_artifacts_kind_check": {
           "name": "desktop_release_artifacts_kind_check",
-          "value": "\"desktop_release_artifacts\".\"kind\" in ('dmg', 'zip', 'tar.gz')"
+          "value": "\"desktop_release_artifacts\".\"kind\" in ('dmg', 'zip')"
         },
         "desktop_release_artifacts_size_check": {
           "name": "desktop_release_artifacts_size_check",
@@ -3024,10 +3018,6 @@
         "desktop_release_artifacts_sha256_check": {
           "name": "desktop_release_artifacts_sha256_check",
           "value": "\"desktop_release_artifacts\".\"sha256\" ~ '^[0-9a-f]{64}$'"
-        },
-        "desktop_release_artifacts_updater_signature_check": {
-          "name": "desktop_release_artifacts_updater_signature_check",
-          "value": "(\"desktop_release_artifacts\".\"kind\" = 'tar.gz') = (\"desktop_release_artifacts\".\"updater_signature\" is not null)"
         }
       },
       "isRLSEnabled": false
