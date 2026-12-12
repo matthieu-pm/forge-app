@@ -66,6 +66,7 @@ fn router(env: &Env, transport: Arc<Fake>) -> Router {
         env: env.clone(),
         transport,
         clock: now,
+        journal: None,
     })
 }
 
@@ -150,6 +151,31 @@ async fn liveness_needs_no_dependencies_and_readiness_checks_configuration() {
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), body);
         assert_eq!(headers["cache-control"], "no-store");
         assert_eq!(headers["x-content-type-options"], "nosniff");
+    }
+    for (environment, status, body) in [
+        (
+            env.clone(),
+            200,
+            json!({"ok":true,"status":"ready","workflowId":"forge-native-runtime"}),
+        ),
+        (Env::new(), 503, json!({"ok":false,"status":"unavailable"})),
+    ] {
+        for method in ["GET", "HEAD"] {
+            let (code, headers, text) = send(
+                router(&environment, fake.clone()),
+                Request::builder()
+                    .method(method)
+                    .uri("/eve/v1/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+            assert_eq!(code.as_u16(), status, "{method} /eve/v1/health");
+            assert_eq!(headers["cache-control"], "no-store");
+            if method == "GET" {
+                assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), body);
+            }
+        }
     }
     // A staging-scoped runtime without its reviewed isolation is not ready.
     let mut staging = env;

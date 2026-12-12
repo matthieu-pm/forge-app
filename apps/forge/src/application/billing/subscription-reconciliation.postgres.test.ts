@@ -3,7 +3,7 @@ import { createHash, createHmac, randomUUID } from "node:crypto"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { schemaIsReady } from "../operations/readiness-schema"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import { PAYMENT_GRACE_MS, subscriptionAccess } from "./subscription-access"
 import type { EnabledBillingConfig } from "./billing-config.server"
@@ -289,6 +289,15 @@ describe.skipIf(!connection)(
       )
       return id
     }
+    /** FOR-39 reloads session actors, so they need a live session row. */
+    async function liveSession(workspaceId: string, userId: string) {
+      const id = randomUUID()
+      await pool.query(
+        "INSERT INTO public.session(id,token,user_id,expires_at,active_organization_id) VALUES($1,$1,$2,now()+interval '1 day',$3)",
+        [id, userId, workspaceId]
+      )
+      return id
+    }
     function signed(
       workspaceId: string,
       eventId: string,
@@ -318,10 +327,7 @@ describe.skipIf(!connection)(
     }
 
     beforeAll(async () => {
-      const target = {
-        environment: "staging" as const,
-        ...DATABASE_TARGETS.staging,
-      }
+      const target = isolatedTestTarget("staging", connection)
       assertMigrationTarget(connection!, target)
       neonConfig.webSocketConstructor = WebSocket
       pool = new Pool({ connectionString: connection, max: 8 })
@@ -389,7 +395,10 @@ describe.skipIf(!connection)(
         userId: owner,
         workspaceRole: "owner",
         scopes: null,
-        authentication: { kind: "session", sessionId: "fixture" },
+        authentication: {
+          kind: "session",
+          sessionId: await liveSession(id, owner),
+        },
       }
       const module = await import("./renewal-currency-request.server")
       const value = {
@@ -1041,7 +1050,10 @@ describe.skipIf(!connection)(
           userId: owner,
           workspaceRole: "owner",
           scopes: null,
-          authentication: { kind: "session", sessionId: "fixture" },
+          authentication: {
+            kind: "session",
+            sessionId: await liveSession(id, owner),
+          },
         },
         "plus"
       )
@@ -1763,7 +1775,10 @@ describe.skipIf(!connection)(
         userId: owner,
         workspaceRole: "owner",
         scopes: null,
-        authentication: { kind: "session", sessionId: "fixture" },
+        authentication: {
+          kind: "session",
+          sessionId: await liveSession(id, owner),
+        },
       }
       const current: PlanChangeSubscription = {
         ...providerSubscription(id, starter, {
@@ -1888,7 +1903,10 @@ describe.skipIf(!connection)(
             userId: owner,
             workspaceRole: "owner",
             scopes: null,
-            authentication: { kind: "session", sessionId: "fixture" },
+            authentication: {
+              kind: "session",
+              sessionId: await liveSession(id, owner),
+            },
           },
           "plus"
         )
@@ -1968,7 +1986,10 @@ describe.skipIf(!connection)(
             userId: owner,
             workspaceRole: "owner",
             scopes: null,
-            authentication: { kind: "session", sessionId: "fixture" },
+            authentication: {
+              kind: "session",
+              sessionId: await liveSession(id, owner),
+            },
           },
           "http://localhost:3000"
         )
@@ -2163,7 +2184,10 @@ describe.skipIf(!connection)(
           userId: owner,
           workspaceRole: "owner",
           scopes: null,
-          authentication: { kind: "session", sessionId: "fixture" },
+          authentication: {
+            kind: "session",
+            sessionId: await liveSession(id, owner),
+          },
         },
         "http://localhost:3000"
       )
@@ -2725,7 +2749,10 @@ describe.skipIf(!connection)(
           userId: owner,
           workspaceRole: "owner",
           scopes: null,
-          authentication: { kind: "session", sessionId: "fixture" },
+          authentication: {
+            kind: "session",
+            sessionId: await liveSession(id, owner),
+          },
         },
         "http://localhost:3000"
       )
@@ -2856,7 +2883,10 @@ describe.skipIf(!connection)(
         userId: owner,
         workspaceRole: "owner",
         scopes: null,
-        authentication: { kind: "session", sessionId: "fixture" },
+        authentication: {
+          kind: "session",
+          sessionId: await liveSession(id, owner),
+        },
       }
       let current: Provider.ProviderSubscription = {
         id: paid.subscriptionId,
@@ -2931,7 +2961,10 @@ describe.skipIf(!connection)(
         userId: owner,
         workspaceRole: "owner",
         scopes: null,
-        authentication: { kind: "session", sessionId: "fixture" },
+        authentication: {
+          kind: "session",
+          sessionId: await liveSession(id, owner),
+        },
       }
       const update = vi.fn()
       const get = vi.fn(async () => {

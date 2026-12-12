@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import type { Actor } from "@/application/actor"
 import type * as Initiatives from "./initiatives.server"
@@ -32,7 +32,7 @@ describe.skipIf(!file)("FOR-59 shared initiatives on PostgreSQL", () => {
       configuredTarget === "initiative-rehearsal"
         ? "initiative-rehearsal"
         : "issue-history-acceptance"
-    const target = { environment, ...DATABASE_TARGETS[environment] } as const
+    const target = isolatedTestTarget(environment, connection)
     assertMigrationTarget(connection, target)
     assertMigrationTarget(
       applicationConnection.replace("-pooler.", "."),

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import type { Actor } from "@/application/actor"
 import type * as Service from "./documents.server"
@@ -32,10 +32,7 @@ describe.skipIf(!file)("FOR-61 canonical documents on PostgreSQL", () => {
   let pool: Pool, service: typeof Service
   beforeAll(async () => {
     const config = JSON.parse(readFileSync(file!, "utf8"))
-    const target = {
-      environment: "document-acceptance",
-      ...DATABASE_TARGETS["document-acceptance"],
-    } as const
+    const target = isolatedTestTarget("document-acceptance", config.connection)
     assertMigrationTarget(config.connection, target)
     neonConfig.webSocketConstructor = WebSocket
     pool = new Pool({ connectionString: config.connection, max: 6 })

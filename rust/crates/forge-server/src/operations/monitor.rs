@@ -155,7 +155,14 @@ pub async fn run(
     Ok(monitor::outcome(findings.len(), delivery))
 }
 
-pub(crate) async fn web_readiness(settings: &Settings, pool: Option<&sqlx::PgPool>) -> Code {
+/// `checkWebReadiness`, plus the Rust host's own private schema: when native
+/// agent delivery is composed, `forge_hosted` must verify too, under the same
+/// `SCHEMA_NOT_READY` boundary.
+pub(crate) async fn web_readiness(
+    settings: &Settings,
+    pool: Option<&sqlx::PgPool>,
+    agents: Option<&crate::agents::Settings>,
+) -> Code {
     let env = &settings.env;
     let mut checks = Checks {
         configuration: readiness::check(|| async {
@@ -175,7 +182,11 @@ pub(crate) async fn web_readiness(settings: &Settings, pool: Option<&sqlx::PgPoo
         }),
         schema: readiness::check(|| async {
             let pool = pool.ok_or(Fault)?;
-            Ok(MonitorStore::new(pool.clone()).schema_ready().await)
+            Ok(MonitorStore::new(pool.clone()).schema_ready().await
+                && match agents {
+                    Some(agents) => agents.verify_hosted_schema().await.is_ok(),
+                    None => true,
+                })
         }),
         ..Default::default()
     };
@@ -184,7 +195,7 @@ pub(crate) async fn web_readiness(settings: &Settings, pool: Option<&sqlx::PgPoo
         && !readiness::disabled(var("FORGE_FEATURE_AGENT_EVE_RUNTIME"))
     {
         checks.runtime = readiness::check(|| async {
-            let origin = peer::runtime_origin(env).ok_or(Fault)?;
+            let origin = runtime_origin(env).ok_or(Fault)?;
             let url = Url::parse(&origin)
                 .and_then(|o| o.join("/health/ready"))
                 .map_err(|_| Fault)?;
@@ -213,19 +224,37 @@ pub(crate) async fn web_readiness(settings: &Settings, pool: Option<&sqlx::PgPoo
     readiness::code(checks, readiness::DEFAULT_TIMEOUT).await
 }
 
+/// The native transport serves runs from the Rust runtime, so readiness probes
+/// that runtime rather than the EVE deployment.
+fn runtime_origin(env: &Env) -> Option<String> {
+    if !peer::is_preview(env)
+        && env.get("FORGE_RUST_AGENT_TRANSPORT").map(String::as_str) == Some("native")
+    {
+        return env
+            .get("FORGE_NATIVE_AGENT_RUNTIME_URL")
+            .filter(|v| !v.is_empty())
+            .cloned();
+    }
+    peer::runtime_origin(env)
+}
+
 fn fallback(code: &str, signal: &str, now: i64) -> Finding {
     Finding::new(code, signal, "page", Some(monitor::hourly(now)), None, None)
 }
 
 /// `runWebMonitor`.
-pub async fn run_web(settings: &Settings, pool: Option<&sqlx::PgPool>) -> Result<Value, Fault> {
+pub async fn run_web(
+    settings: &Settings,
+    pool: Option<&sqlx::PgPool>,
+    agents: Option<&crate::agents::Settings>,
+) -> Result<Value, Fault> {
     let env = &settings.env;
     monitor::destination(env).map_err(|_| Fault)?;
     let transport = &*settings.transport;
     let staged = staged(env);
     let environment = monitor::environment(env);
     let revision = env.get("FORGE_SOURCE_REVISION").map(String::as_str);
-    let code = web_readiness(settings, pool).await;
+    let code = web_readiness(settings, pool, agents).await;
     if code != Code::Ready {
         // Database/schema failure must still reach the operator. The receiver
         // deduplicates this hourly fallback while SQL receipts are unavailable.
@@ -330,7 +359,7 @@ pub async fn route(State(state): State<AppState>, request: Request) -> Response 
         request.method(),
         authorization.as_deref(),
         &settings.env,
-        || async { run_web(&settings, pool.as_ref()).await },
+        || async { run_web(&settings, pool.as_ref(), state.agents.as_deref()).await },
     )
     .await
 }

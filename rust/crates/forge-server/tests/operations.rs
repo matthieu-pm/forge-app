@@ -860,6 +860,112 @@ async fn journal(pool: &PgPool) {
 }
 
 #[tokio::test]
+async fn routed_web_readiness_follows_the_reference_boundaries_in_order() {
+    let pool = database("FORGE_RUST_OPERATIONS_TEST_DATABASE_URL").await;
+    journal(&pool).await;
+    let request = || {
+        Request::get("/api/health/ready")
+            .body(Body::empty())
+            .unwrap()
+    };
+    let unused = Fake::new(|_| Err(Fault));
+    let code = |body: &str| serde_json::from_str::<Value>(body).unwrap()["code"].clone();
+
+    let (status, headers, body) = call(
+        state(Some(&pool), settings(ready_web(), unused.clone())),
+        request(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        serde_json::from_str::<Value>(&body).unwrap(),
+        json!({"status":"ok","code":"READY"})
+    );
+    assert_eq!(headers["cache-control"], "no-store");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+
+    let (status, _, body) = call(
+        state(Some(&pool), settings(Env::new(), unused.clone())),
+        request(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(code(&body), "CONFIGURATION_INVALID");
+
+    // A host composed without a database is never ready.
+    let (status, _, body) = call(
+        state(None, settings(ready_web(), unused.clone())),
+        request(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(code(&body), "DATABASE_UNAVAILABLE");
+
+    // Nothing listens on port 9; the lazy pool fails on first use.
+    let unreachable = PgPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_secs(1))
+        .connect_lazy("postgresql://forge@127.0.0.1:9/forge_rust_operations")
+        .unwrap();
+    let (status, _, body) = call(
+        state(Some(&unreachable), settings(ready_web(), unused.clone())),
+        request(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(code(&body), "DATABASE_UNAVAILABLE");
+    assert!(unused.sent().is_empty());
+
+    // With the native transport, readiness probes the Rust runtime, not EVE.
+    let case = REFERENCE["config"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|case| {
+            case["service"] == "app"
+                && case["output"]["ready"] == true
+                && case["output"]["environment"] == "development"
+                && case["env"]["FORGE_FEATURE_AGENT_UI"] == "true"
+        })
+        .unwrap();
+    let mut native: Env = case["env"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_owned()))
+        .collect();
+    native.remove("BLOB_READ_WRITE_TOKEN");
+    native.remove("BLOB_STORE_ID");
+    native.insert("FORGE_RUST_AGENT_TRANSPORT".into(), "native".into());
+    native.insert(
+        "FORGE_NATIVE_AGENT_RUNTIME_URL".into(),
+        "http://127.0.0.1:3101".into(),
+    );
+    assert!(forge_core::operations::config::inspect(&native, "app", Default::default()).ready);
+    for (runtime_status, expected) in [(200, "READY"), (503, "RUNTIME_UNAVAILABLE")] {
+        let runtime = Fake::new(move |_| {
+            Ok(Inbound {
+                status: runtime_status,
+                content_type: Some("application/json".into()),
+                body: if runtime_status == 200 {
+                    br#"{"status":"ok","code":"READY"}"#.to_vec()
+                } else {
+                    br#"{"status":"unhealthy","code":"SCHEMA_NOT_READY"}"#.to_vec()
+                },
+            })
+        });
+        let (_, _, body) = call(
+            state(Some(&pool), settings(native.clone(), runtime.clone())),
+            request(),
+        )
+        .await;
+        assert_eq!(code(&body), expected, "{body}");
+        let sent = runtime.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].url.as_str(), "http://127.0.0.1:3101/health/ready");
+    }
+}
+
+#[tokio::test]
 async fn web_monitor_route_delivers_once_and_falls_back_when_readiness_or_collection_fails() {
     let pool = database("FORGE_RUST_OPERATIONS_TEST_DATABASE_URL").await;
     journal(&pool).await;
@@ -1738,6 +1844,7 @@ fn runtime() -> Arc<Loopback> {
                 env: staging_runtime(),
                 transport: Fake::new(|_| unreachable!("the runtime probes never call out")),
                 clock,
+                journal: None,
             },
         ),
         origin: staging("runtimeOrigin"),

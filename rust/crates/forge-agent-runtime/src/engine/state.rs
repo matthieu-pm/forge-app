@@ -58,6 +58,15 @@ pub(super) struct Binding {
     pub(super) provider: String,
     pub(super) model: String,
 }
+/// Owner and model binding for an imported conversation head.
+#[derive(Clone, Copy)]
+pub struct ImportBinding<'a> {
+    pub user: &'a str,
+    pub workspace: &'a str,
+    pub run: &'a str,
+    pub provider: &'a str,
+    pub model: &'a str,
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct State {
@@ -156,6 +165,111 @@ impl State {
         };
         state.validate(channel)?;
         Ok(state)
+    }
+    /// A completed conversation head built by the operator import from the
+    /// application's own ledger. It has no pending calls, questions or grants;
+    /// the next admitted run inherits its history like any completed parent.
+    pub fn imported(
+        binding: ImportBinding<'_>,
+        history: Vec<Value>,
+        usage: (u64, u64),
+    ) -> Result<Self> {
+        if history.is_empty()
+            || history.iter().any(|v| v["role"] == "system")
+            || history.first().is_some_and(|v| v["role"] != "user")
+            || [
+                binding.user,
+                binding.workspace,
+                binding.run,
+                binding.provider,
+                binding.model,
+            ]
+            .iter()
+            .any(|v| v.is_empty() || v.len() > 1024)
+        {
+            return Err(INVALID);
+        }
+        // A completed head has no open calls: every assistant tool call is
+        // answered by the tool message that immediately follows it.
+        for (index, message) in history.iter().enumerate() {
+            let ids = |role: &str, kind: &str| -> std::collections::BTreeSet<String> {
+                history
+                    .get(index + usize::from(role == "tool"))
+                    .filter(|m| m["role"] == role)
+                    .and_then(|m| m["content"].as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter(|part| part["type"] == kind)
+                    .filter_map(|part| part["toolCallId"].as_str().map(str::to_owned))
+                    .collect()
+            };
+            let calls = ids("assistant", "tool-call");
+            if message["role"] == "assistant"
+                && !calls.is_empty()
+                && calls != ids("tool", "tool-result")
+            {
+                return Err(INVALID);
+            }
+        }
+        let mut messages = vec![json!({"role":"system","content":INSTRUCTIONS})];
+        messages.extend(history);
+        let state = Self {
+            version: 1,
+            binding: Binding {
+                user: binding.user.into(),
+                workspace: binding.workspace.into(),
+                run: binding.run.into(),
+                provider: binding.provider.into(),
+                model: binding.model.into(),
+            },
+            revision: 0,
+            phase: Phase::Complete,
+            step: 0,
+            messages,
+            calls: vec![],
+            next_call: 0,
+            input_generation: 0,
+            children: None,
+            child: None,
+            child_inputs: BTreeMap::new(),
+            input_tokens: usage.0,
+            output_tokens: usage.1,
+            decisions: BTreeMap::new(),
+            questions: vec![],
+            question_answers: BTreeMap::new(),
+            question_followup: None,
+            pending_input: Default::default(),
+            issued_requests: BTreeMap::new(),
+            workspace: Some(Reference::new()),
+            files: FileState::default(),
+            todos: vec![],
+            compaction: Compaction::default(),
+            budget: super::budget::Budget::default(),
+        };
+        state.validate_structure()?;
+        Ok(state)
+    }
+    /// Restores an imported head for read-only verification. The caller supplies
+    /// the expected owner because no run channel exists for a historical head.
+    pub fn restore_imported(
+        snapshot: Value,
+        workspace: &str,
+        user: &str,
+        run: &str,
+    ) -> Result<Self> {
+        let state = Self::decode(snapshot)?;
+        if state.binding.user != user
+            || state.binding.workspace != workspace
+            || state.binding.run != run
+        {
+            return Err(INVALID);
+        }
+        state.validate_structure()?;
+        Ok(state)
+    }
+    /// The history a successor run would inherit, without the system prompt.
+    pub fn continuation_history(&self) -> Vec<Value> {
+        self.next_history()
     }
     /// Restore only from the owner's private journal, not an HTTP request body.
     pub fn restore(snapshot: Value, channel: &Channel) -> Result<Self> {

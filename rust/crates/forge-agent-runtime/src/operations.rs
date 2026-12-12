@@ -30,6 +30,8 @@ pub struct Settings {
     pub env: Env,
     pub transport: Arc<dyn Transport>,
     pub clock: fn() -> i64,
+    /// The native runtime's private journal. Readiness checks it when present.
+    pub journal: Option<sqlx::PgPool>,
 }
 
 impl Settings {
@@ -38,7 +40,12 @@ impl Settings {
             env,
             transport: Arc::new(Http::default()),
             clock: forge_core::operations::time::now_millis,
+            journal: None,
         }
+    }
+    pub fn with_journal(mut self, pool: sqlx::PgPool) -> Self {
+        self.journal = Some(pool);
+        self
     }
     fn var(&self, key: &str) -> Option<&str> {
         self.env.get(key).map(String::as_str)
@@ -97,6 +104,7 @@ pub fn router(settings: Settings) -> Router {
     Router::new()
         .route("/health/live", get(live))
         .route("/health/ready", get(ready))
+        .route("/eve/v1/health", get(eve_health))
         .route("/internal/environment", get(environment))
         .route("/internal/operations-inbox", post(operations_inbox))
         .route("/internal/observability-check", post(observability_check))
@@ -153,16 +161,28 @@ async fn live() -> Response {
     health(None)
 }
 
-pub async fn readiness(env: &Env) -> Code {
+/// The EVE runtime owned no SQL pool. The native runtime owns its private
+/// journal, so it is ready only when that database answers and carries
+/// exactly this build's journal schema.
+pub async fn readiness(env: &Env, journal: Option<&sqlx::PgPool>) -> Code {
     readiness::code(
         Checks {
             configuration: readiness::check(|| async {
                 Ok(deployment::validate(env, "runtime").is_ok()
                     && config::inspect(env, "runtime", Default::default()).ready)
             }),
-            // Runtime owns no SQL pool; app readiness checks its own DB/schema.
-            database: readiness::check(|| async { Ok(true) }),
-            schema: readiness::check(|| async { Ok(true) }),
+            database: readiness::check(|| async {
+                let Some(pool) = journal else { return Ok(true) };
+                sqlx::query("SELECT 1")
+                    .execute(pool)
+                    .await
+                    .map(|_| true)
+                    .map_err(|_| Fault)
+            }),
+            schema: readiness::check(|| async {
+                let Some(pool) = journal else { return Ok(true) };
+                Ok(crate::journal::Store::verify(pool).await.is_ok())
+            }),
             ..Default::default()
         },
         readiness::DEFAULT_TIMEOUT,
@@ -171,7 +191,22 @@ pub async fn readiness(env: &Env) -> Code {
 }
 
 async fn ready(State(settings): State<Shared>) -> Response {
-    health(Some(readiness(&settings.env).await))
+    health(Some(
+        readiness(&settings.env, settings.journal.as_ref()).await,
+    ))
+}
+
+/// EVE's framework health route, which the staging environment check reads as
+/// runtime readiness. EVE answers it unconditionally; the native runtime
+/// answers `ready` only when its own readiness does.
+async fn eve_health(State(settings): State<Shared>) -> Response {
+    let code = readiness(&settings.env, settings.journal.as_ref()).await;
+    let body = if code.healthy() {
+        json!({"ok": true, "status": "ready", "workflowId": "forge-native-runtime"})
+    } else {
+        json!({"ok": false, "status": "unavailable"})
+    };
+    response(code.status(), Some(javascript_stringify(&body)), true)
 }
 
 async fn body_text(request: Request) -> Result<String, Fault> {

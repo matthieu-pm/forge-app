@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { readMigrationFiles } from "drizzle-orm/migrator"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { DATABASE_TARGETS } from "./database-targets"
+import { isolatedTestTarget } from "./isolated-test-database"
 import {
   assertMigrationTarget,
   runSerializedMigrations,
@@ -12,10 +12,7 @@ import {
 import type { MigrationMeta } from "drizzle-orm/migrator"
 
 const connection = process.env.FORGE_MIGRATION_TEST_DATABASE_URL
-const target = {
-  environment: "rehearsal" as const,
-  ...DATABASE_TARGETS.rehearsal,
-}
+const target = isolatedTestTarget("rehearsal", connection)
 
 describe.skipIf(!connection)(
   "serialized PostgreSQL migration rehearsal",

@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto"
 import { STAGING } from "../../../../../packages/environment/staging-environment"
-import { verifyIsolatedTestIdentity } from "../../../scripts/lib/isolated-test-database"
+import {
+  defaultIsolatedTestTarget,
+  verifyIsolatedTestIdentity,
+} from "../../../scripts/lib/isolated-test-database"
 import {
   MIGRATION_LOCK_ID,
   runSerializedMigrations,
@@ -96,10 +99,7 @@ export async function applyRehearsalRelease(
   return runSerializedMigrations(
     client,
     rehearsalMigrations(runId).slice(0, count),
-    {
-      environment: "staging",
-      ...STAGING.database,
-    },
+    await defaultIsolatedTestTarget(client),
     rehearsalSchema(runId)
   )
 }

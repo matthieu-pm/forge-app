@@ -14,6 +14,7 @@ pub mod desktop_document_policy;
 pub mod desktop_releases;
 pub mod desktop_retention;
 mod documents;
+pub mod eve_import;
 pub mod files;
 mod imports;
 pub mod inbox;
@@ -570,7 +571,21 @@ async fn live() -> Response {
     health_response("ALIVE", StatusCode::OK)
 }
 
-async fn ready() -> Response {
-    // A listening HTTP socket is not evidence that the product is ready.
-    health_response("CONFIGURATION_INVALID", StatusCode::SERVICE_UNAVAILABLE)
+/// `webReadinessResponse`: configuration, database, migration receipts (plus
+/// `forge_hosted` when native delivery is composed), the agent runtime when
+/// agents are enabled, and private storage when it is configured. A host
+/// composed without operations settings is never ready.
+async fn ready(axum::extract::State(state): axum::extract::State<state::AppState>) -> Response {
+    let Some(settings) = operations::settings(&state) else {
+        return health_response("CONFIGURATION_INVALID", StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let pool = state.pool.as_ref().map(|db| db.pool().clone());
+    let code =
+        operations::monitor::web_readiness(&settings, pool.as_ref(), state.agents.as_deref()).await;
+    let status = if code.healthy() {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    health_response(code.as_str(), status)
 }

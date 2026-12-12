@@ -1011,9 +1011,11 @@ async fn admission_retries_and_ordered_stream_replay_preserve_ids_without_repeat
             StatusCode::BAD_REQUEST
         );
     }
+    // The always-503 placeholder is gone. Real readiness is the operations
+    // router's /health/ready, covered in tests/operations.rs.
     assert_eq!(
         request(&f.app, "GET", "/ready", None, None).await.status(),
-        StatusCode::SERVICE_UNAVAILABLE
+        StatusCode::NOT_FOUND
     );
     f.host.shutdown().await.unwrap();
 }
