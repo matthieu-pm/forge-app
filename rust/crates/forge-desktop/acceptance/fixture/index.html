@@ -83,6 +83,8 @@
       const log = (line) => {
         const stamp = new Date().toISOString().slice(11, 19)
         $("log").textContent = `${stamp} ${line}\n` + $("log").textContent
+        // Mirrored to the request log, so checks need no screenshot.
+        navigator.sendBeacon("/acceptance/log", `${location.pathname} ${line}`)
       }
       const host = window.forgeDesktop
       $("route").textContent = location.pathname + location.search + location.hash
@@ -150,6 +152,10 @@
         run("window", () => host.openWindow("/my-issues"))
         run("runtimes", () => host.listLocalRuntimes())
         run("badge", () => host.setUnreadCount(3))
+        // `?acceptance=<button id>` presses that button once, so a deep link
+        // can start a check without pointer input.
+        const requested = new URLSearchParams(location.search).get("acceptance")
+        if (requested && $(requested)?.tagName === "BUTTON") $(requested).click()
       }
       refreshSession()
 

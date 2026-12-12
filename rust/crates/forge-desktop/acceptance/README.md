@@ -16,9 +16,12 @@ the Rust server serves the real React SPA through `FORGE_SPA_DIR` and the app
 origin forwards every path, WebSockets included. Otherwise
 `fixture/index.html` stands in for the React UI. It shows the
 host version, capabilities and session, and has buttons for every host command
-the checks use. `fixture/auth-desktop.html` stands in for `/auth/desktop`.
+the checks use. `?acceptance=<button id>` presses one of those buttons on
+load, so a deep link such as `forge://inbox?acceptance=notify` starts a check
+without pointer input. `fixture/auth-desktop.html` stands in for `/auth/desktop`.
 Every request is logged as JSON lines to
-`.forge/rust-rewrite/4e-acceptance/env/requests.jsonl`.
+`.forge/rust-rewrite/4e-acceptance/env/requests.jsonl`, and each line the
+fixture page logs is posted there too (`"method":"LOG"`).
 
 ## Secrets (outside the repository)
 
