@@ -116,6 +116,10 @@ serveLoopback(Number(required("FORGE_ACCEPTANCE_APP_PORT")), async (request, ser
       if (server.upgrade(request, { data: { path, headers, queue: [] } })) return undefined
       return new Response("WebSocket upgrade failed.", { status: 400 })
     }
+    if (url.pathname === "/acceptance/log" && request.method === "POST") {
+      record({ origin: "app", method: "LOG", fixture: (await request.text()).slice(0, 2000) })
+      return new Response(null, { status: 204 })
+    }
     if (url.pathname.startsWith("/api/") || reactUi) {
       const response = await forward(request, path)
       const html = response.headers.get("content-type")?.startsWith("text/html")
