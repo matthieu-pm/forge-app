@@ -123,9 +123,9 @@ gate pass.
 | 4d | Tauri browser sign-in, session recovery and local Codex process bridge | Passed |
 | 4e1 | Desktop release, update and operator routes | Passed |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Passed for the integration gate; interactive packaged checks skipped (see 4e) |
-| 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | In progress |
-| 5a | Local fixtures for Neon-guarded suites | Passed. The Neon phase is mandatory in the gate since milestone 5 merged main, which fixed the 3 failures it found (see 5a and 5) |
-| 5b | EVE conversation import | Passed |
+| 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | In progress. Done and gated (integration gate 3): rehearsal, readiness, browser walkthrough, cutover runbook, 5a and 5b. Left: runbook sign-offs D1 to D10, live-account checks, and the production steps, which each need the user's authorization |
+| 5a | Local fixtures for Neon-guarded suites | Passed. The Neon phase is on by default in the gate since milestone 5 merged main, which fixed the 3 failures it found. Integration gate 3 ran it: 25 of 25 files, 568 tests |
+| 5b | EVE conversation import | Passed (integration gate 3) |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
 Rust workspace tests, Rust formatting and Clippy. Database, browser, live-provider
@@ -5133,6 +5133,7 @@ both phases. The first phase: 3,103 passed, 607 skipped, 0 failed. The
 Neon-guarded phase: 22 of 25 files, 540 passed, 6 failed, 21 not run, exactly
 the 3 real failures above. uploads and file-delivery were reported as skipped.
 Log: `.forge/rust-rewrite/5a-neon-flag-on.log` (exit 1, as expected).
+
 ### Milestone 5b
 
 This milestone imports EVE-backed conversations into the native runtime, so
@@ -5455,3 +5456,92 @@ Not run: the import against a copy of production or staging data. Phase 2's
 rehearsal must run `plan` on such a copy first. It must also check the class
 counts, the `invalid-history` reasons, and the `attachmentsOmitted` and
 `omittedTurns` totals before cutover.
+
+### Integration gate 3
+
+A third integration branch, started from `ba42a3e` (#82 merged), merged in
+order, each with a merge commit:
+
+- #83 (milestone 5) at `05bf496`. It already contained `origin/main` at
+  `ae700c3`, #86 (5a) and #84 at `e3d1757`.
+- #87 (5b) at `d3ade71`.
+- #84 at `e3d1757`, its head when this run started. It was already in #83, so
+  the merge was a no-op.
+- #83's later head `e0b024e`. It only drops #83's own SPA stylesheet change
+  and keeps #84's `apps/forge/src/styles.css`, which now matches #84 exactly.
+
+The only conflict was `docs/rust-rewrite.md`: #83 and #87 both added rows to
+the milestone table and sections after "Integration gate 2". Every row and
+section was kept, in milestone order. No code conflicted.
+`scripts/test-rust-postgres.py` merged cleanly. It keeps #87's
+`FORGE_RUST_EVE_IMPORT_TEST_DATABASE_URL` database.
+
+Migrations: #87 adds no drizzle migration and does not touch the reference
+inventory or `migrations.generated.json`. Its `forge_eve_import` schema is
+installed by `forge-hosted eve-import migrate`. Nothing was renumbered. The
+journal has 82 entries, ending with main's `0079_immutable_identity_coverage`
+(`1797034110972`), then the rewrite's `0080_agent_auto_connection_preference`
+(`1797120000000`) and `0081_desktop_updater_artifacts` (`1797206400000`). The
+timestamps strictly increase. On a fresh disposable cluster and `4b74402`
+(same migrations and Rust code as the gated commit), drizzle's migrator applied
+all 82, with 82 receipts and the last one at `1797206400000`. 0080 and 0081 are
+present, and there are 106 `forge_immutable_identity` triggers.
+`forge-production-schema` printed "Verified required production migration
+receipts". `forge-agent-runtime migrate`, `forge-hosted migrate`,
+`forge-hosted verify`, `forge-hosted eve-import migrate` and
+`forge-hosted eve-import verify` each exited 0. Log:
+`.forge/rust-rewrite/integration3-fresh-db.log`.
+
+A first gate on `4b74402` was stopped during Clippy, before any test ran, to
+merge `e0b024e`. Log:
+`.forge/rust-rewrite/integration3-gate-stopped-for-e0b024e.log`.
+
+Gate: `bun run rewrite:verify` on `da84ef9` exited 0 in 12.5 minutes, with
+`LC_ALL=en_US.UTF-8`, Python 3.12, rustup's cargo 1.99.1, and the Neon phase on
+(the default; `FORGE_GATE_NEON_GUARDED` unset). The 1-minute load average was
+8.1 at the start. It peaked near 30 while the gate linked its own Rust tests.
+No other session was building. Results by phase:
+
+- Source checks: all 36 reference and inventory checks, rustfmt and Clippy
+  passed.
+- Rust workspace: 1,043 passed, 0 failed, 1 ignored. The ignored test is
+  `the_journal_protocol_holds_on_an_s3_compatible_store`, which needs a
+  loopback MinIO (see milestone 5, "Recovery journal on MinIO"). The count
+  includes 5b's 8 `eve_import` and 2 `import` tests, and `forge-desktop`'s
+  tests, 7 of them `load_failure`.
+- JS reference phase: 3,103 app tests passed and 608 were skipped, in 31
+  skipped files. Also passed: 4 more app tests, 28 loop scheduler tests and 37
+  agent runtime tests. The desktop contract tests passed:
+  `tauri-bridge-contract` 7 of 7 and `desktop-auth-contract` 5 of 5. Earlier
+  gates skipped 607. The extra one is the test main's #88 added to the
+  Neon-guarded `tenant-integrity.postgres.test.ts`.
+- Neon-guarded phase on disposable local PostgreSQL: 25 of 25 files passed,
+  568 tests, 0 failed. This matches the reference count of 25 files and 568
+  tests. Each file ran against its own database cloned from a template with
+  82 of 82 migrations. The three suites that were stale before main's fixes
+  passed: `subscription-reconciliation` 62, `issues` 147 and
+  `tenant-integrity` 22.
+- Typecheck and `build:spa` passed.
+
+No test failed or timed out, so nothing needed a fix commit.
+
+Skips, which are not passes: of the reference phase's 608 skipped tests, the
+Neon phase ran 568. The runner printed "Skipped (live staging Blob provider)"
+for `uploads.postgres.test.ts` (19) and `file-delivery.postgres.test.ts` (7),
+which write to the live staging Blob store. The other 14 are environment-gated
+suites that need live providers. One Rust test (MinIO) was ignored. Log:
+`.forge/rust-rewrite/integration3-gate.log` (exit 0).
+
+Tauri release build on the same commit:
+`FORGE_DESKTOP_APP_ORIGIN=https://app.forge.example bun run desktop:tauri:build`
+built `target/release/Forge` in 1 minute 19 seconds (exit 0, no warnings). The
+binary contains the fixture origin once and not the development origin
+`http://localhost:3000`. Its only loopback string, `http://127.0.0.1:`, is the
+ChatGPT OAuth callback. Log: `.forge/rust-rewrite/integration3-tauri-build.log`.
+
+Not covered by this gate: `desktop:tauri:bundle`, 4e's interactive packaged
+checks, the live-provider suites above, the EVE import against a copy of
+production or staging data, and every production step. On this result, 5a and
+5b are marked Passed. Milestone 5 stays In progress. Its remaining items are the
+runbook's sign-offs D1 to D10, the live-account checks, and the production
+steps, each of which needs the user's authorization.
