@@ -124,7 +124,7 @@ gate pass.
 | 4e1 | Desktop release, update and operator routes | Passed |
 | 4e | Packaged Tauri behavior, compatible release metadata and updater qualification | Passed for the integration gate; interactive packaged checks skipped (see 4e) |
 | 5 | Migration rehearsal, full browser/database/desktop verification and cutover instructions | Pending |
-| 5a | Local fixtures for Neon-guarded suites | Passed with the Neon phase opt-in; that phase finds 3 real failures, fixed on `main` (see 5a) |
+| 5a | Local fixtures for Neon-guarded suites | Passed with the Neon phase opt-in; that phase finds 3 real failures, to be fixed on `main` (see 5a) |
 
 The gate includes all original workspace test suites, TypeScript typechecking,
 Rust workspace tests, Rust formatting and Clippy. Database, browser, live-provider
@@ -4632,7 +4632,7 @@ cause is in the current TypeScript reference, not the fixture:
   have none in the migrations, so the assertion fails and its 21 tests do not
   run.
 
-These assertions were left unchanged here, by the user's decision. They are
+These assertions were left unchanged here, by the user's decision. They will be
 fixed on `main` in a separate session.
 
 No Rust comparison path for these suites: they import the TypeScript modules
