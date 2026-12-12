@@ -18,7 +18,8 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
   const marker = `for31-${randomUUID()}`
   const w = [marker, `${marker}-foreign`]
   const user = `${marker}-owner`,
-    member = `${marker}-member`
+    member = `${marker}-member`,
+    author = `${marker}-author`
   const team = [randomUUID(), randomUUID(), randomUUID()]
   const project = [randomUUID(), randomUUID(), randomUUID()]
   const issue = Array.from({ length: 6 }, () => randomUUID())
@@ -167,7 +168,7 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
           [w]
         )
         await pool.query('DELETE FROM public."user" WHERE id=ANY($1::text[])', [
-          [user, member],
+          [user, member, author],
         ])
         expect(
           (
@@ -633,6 +634,44 @@ describe.skipIf(!file)("PostgreSQL tenant integrity (FOR-31)", () => {
         )
       ).rows[0].n
     ).toBe(0)
+  })
+  it("lets a revision author's SET NULL go through while revision identity stays immutable", async () => {
+    const docs = [randomUUID(), randomUUID()],
+      revision = randomUUID()
+    await pool.query(
+      'INSERT INTO public."user"(id,name,email,email_verified) VALUES($1,$1,$2,true)',
+      [author, `${author}@example.test`]
+    )
+    for (const id of docs)
+      await pool.query(
+        "INSERT INTO public.documents(id,workspace_id,title,issue_id) VALUES($1,$2,'fixture',$3)",
+        [id, w[0], issue[0]]
+      )
+    await pool.query(
+      "INSERT INTO public.document_revisions(id,workspace_id,document_id,revision,snapshot,author_id) VALUES($1,$2,$3,1,'{}',$4)",
+      [revision, w[0], docs[0], author]
+    )
+    // ON DELETE SET NULL is an UPDATE, so author_id must stay outside the guard.
+    await pool.query('DELETE FROM public."user" WHERE id=$1', [author])
+    expect(
+      (
+        await pool.query(
+          "SELECT author_id FROM public.document_revisions WHERE id=$1",
+          [revision]
+        )
+      ).rows
+    ).toEqual([{ author_id: null }])
+    for (const [column, value] of [
+      ["id", randomUUID()],
+      ["workspace_id", w[1]],
+      ["document_id", docs[1]],
+      ["revision", 2],
+    ] as const)
+      await rejected(
+        `UPDATE public.document_revisions SET ${column}=$1 WHERE id=$2`,
+        [value, revision],
+        "23514"
+      )
   })
   it("keeps IDs, workspace ownership, and indirect owner paths immutable", async () => {
     const businessRuns = [randomUUID(), randomUUID()],

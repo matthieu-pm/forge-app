@@ -1,7 +1,9 @@
 -- FOR-31 coverage for tables added after 0040. Expand-only: it adds the same
 -- BEFORE UPDATE guard to each, locking the primary key, owning scope and stable
 -- parent links. Columns the application legitimately changes stay unlocked,
--- such as saved_views.team_id and loop_runs.thread_id. Deletes still work.
+-- such as saved_views.team_id and loop_runs.thread_id. Deletes still work, and
+-- so do FK actions: document_revisions.author_id stays unlocked because its
+-- ON DELETE SET NULL is an UPDATE that the guard would otherwise reject.
 CREATE TRIGGER forge_immutable_identity BEFORE UPDATE ON public.account_preferences FOR EACH ROW EXECUTE FUNCTION public.forge_immutable_identity('user_id');
 --> statement-breakpoint
 CREATE TRIGGER forge_immutable_identity BEFORE UPDATE ON public.background_job_recoveries FOR EACH ROW EXECUTE FUNCTION public.forge_immutable_identity('request_id','job_id');
@@ -10,7 +12,7 @@ CREATE TRIGGER forge_immutable_identity BEFORE UPDATE ON public.background_job_s
 --> statement-breakpoint
 CREATE TRIGGER forge_immutable_identity BEFORE UPDATE ON public.background_jobs FOR EACH ROW EXECUTE FUNCTION public.forge_immutable_identity('id','kind','scope','identity','input_hash');
 --> statement-breakpoint
-CREATE TRIGGER forge_immutable_identity BEFORE UPDATE ON public.document_revisions FOR EACH ROW EXECUTE FUNCTION public.forge_immutable_identity('id','workspace_id','document_id','revision','author_id');
+CREATE TRIGGER forge_immutable_identity BEFORE UPDATE ON public.document_revisions FOR EACH ROW EXECUTE FUNCTION public.forge_immutable_identity('id','workspace_id','document_id','revision');
 --> statement-breakpoint
 CREATE TRIGGER forge_immutable_identity BEFORE UPDATE ON public.file_upload_intents FOR EACH ROW EXECUTE FUNCTION public.forge_immutable_identity('id','workspace_id','user_id');
 --> statement-breakpoint
