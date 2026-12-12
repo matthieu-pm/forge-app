@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import type { RecoveryEvent } from "@/application/recovery/journal"
 import type { Actor } from "@/application/actor"
@@ -103,10 +103,7 @@ describe.skipIf(!file)("FOR-40 real PostgreSQL acceptance", () => {
     const { connection, applicationConnection } = JSON.parse(
         readFileSync(file!, "utf8")
       ),
-      target = {
-        environment: "issue-definition-acceptance" as const,
-        ...DATABASE_TARGETS["issue-definition-acceptance"],
-      }
+      target = isolatedTestTarget("issue-definition-acceptance", connection)
     assertMigrationTarget(connection, target)
     assertMigrationTarget(applicationConnection, target)
     neonConfig.webSocketConstructor = WebSocket

@@ -12,7 +12,7 @@ import {
   it,
   vi,
 } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import type { IssueRelationshipKind } from "@/lib/issue-relationship-contract"
 import type { IssueChanges } from "@/lib/canonical-issue-edit-contract"
@@ -126,7 +126,7 @@ describe.skipIf(!file)("FOR-41 real PostgreSQL acceptance", () => {
           : autoAssignmentFile
             ? "auto-assignment-acceptance"
             : "issue-creation-acceptance"
-    const target = { environment, ...DATABASE_TARGETS[environment] } as const
+    const target = isolatedTestTarget(environment, connection)
     assertMigrationTarget(connection, target)
     assertMigrationTarget(
       applicationConnection.replace("-pooler.", "."),

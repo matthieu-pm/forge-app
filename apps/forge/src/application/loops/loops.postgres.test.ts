@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import type { PoolClient } from "@neondatabase/serverless"
 import type { Actor } from "@/application/actor"
@@ -33,10 +33,7 @@ describe.skipIf(!file)("FOR-62 shared Loops on PostgreSQL", () => {
   let loopPrincipalId: typeof LoopActor.loopPrincipalId
   beforeAll(async () => {
     const config = JSON.parse(readFileSync(file!, "utf8")),
-      target = {
-        environment: "resource-loop-acceptance",
-        ...DATABASE_TARGETS["resource-loop-acceptance"],
-      } as const
+      target = isolatedTestTarget("resource-loop-acceptance", config.connection)
     assertMigrationTarget(config.connection, target)
     neonConfig.webSocketConstructor = WebSocket
     pool = new Pool({ connectionString: config.connection, max: 6 })

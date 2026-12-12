@@ -6,7 +6,7 @@ import { once } from "node:events"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import {
   healthResponse,
   readinessCode,
@@ -30,10 +30,7 @@ describe.skipIf(!file)(
     let ownsSchema = false
     beforeAll(async () => {
       const { connection } = JSON.parse(readFileSync(file!, "utf8"))
-      const target = {
-        environment: "staging" as const,
-        ...DATABASE_TARGETS.staging,
-      }
+      const target = isolatedTestTarget("staging", connection)
       assertMigrationTarget(connection, target)
       neonConfig.webSocketConstructor = WebSocket
       // Match the web's HTTP shortcut: pool lifecycle does not stop Pool.query().

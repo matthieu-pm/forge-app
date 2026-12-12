@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { Pool, neonConfig } from "@neondatabase/serverless"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { DATABASE_TARGETS } from "../../../scripts/lib/database-targets"
+import { isolatedTestTarget } from "../../../scripts/lib/isolated-test-database"
 import { assertMigrationTarget } from "../../../scripts/lib/serialized-migrations"
 import type { Actor } from "@/application/actor"
 import type * as Views from "./saved-views.server"
@@ -26,10 +26,7 @@ describe.skipIf(!file)("FOR-60 saved views on PostgreSQL", () => {
     const { connection, applicationConnection } = JSON.parse(
       readFileSync(file!, "utf8")
     )
-    const target = {
-      environment: "saved-views-acceptance",
-      ...DATABASE_TARGETS["saved-views-acceptance"],
-    } as const
+    const target = isolatedTestTarget("saved-views-acceptance", connection)
     assertMigrationTarget(connection, target)
     assertMigrationTarget(
       applicationConnection.replace("-pooler.", "."),
