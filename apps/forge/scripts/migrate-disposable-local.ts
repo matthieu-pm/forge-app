@@ -1,7 +1,7 @@
 /**
  * Apply the checked-in migration history to a database the reference runner
  * created for its current run, through the same guarded serialized migrator
- * the isolated targets use. Only `scripts/test-reference-postgres.py` runs it.
+ * the isolated targets use. Only `scripts/test-neon-guarded-postgres.py` runs it.
  *
  * Usage: bun scripts/migrate-disposable-local.ts <loopback-postgresql-url>
  */

@@ -13,7 +13,7 @@ type MigrationClient = {
 }
 
 /**
- * Set only by `scripts/test-reference-postgres.py` to its run ID. Without it,
+ * Set only by `scripts/test-neon-guarded-postgres.py` to its run ID. Without it,
  * no disposable local target is accepted.
  */
 export const DISPOSABLE_LOCAL_RUN_VARIABLE =
