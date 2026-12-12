@@ -4615,8 +4615,8 @@ The rewrite appends `0079_agent_auto_connection_preference` and
 writes the same receipts as the guarded release migrator, applies only those
 two on top of main's journal.
 
-Steps and results (run on `fc04af8` plus the rehearsal scripts; 33 checks
-passed, 0 failed):
+Steps and results (run on `8af4793` plus the phase-1 and fail-closed checks;
+40 checks passed, 0 failed):
 
 1. Main's migrator applies 79 migrations. Main's readiness and production
    preflight accept them.
@@ -4641,9 +4641,22 @@ passed, 0 failed):
    data is unchanged. `forge-agent-runtime migrate` runs twice on the separate
    runtime database, which ends at journal versions 1 to 8.
 7. With the EVE transport and no EVE deployment, Rust readiness reports 503
-   `RUNTIME_UNAVAILABLE`, as it should. With the native transport and the
-   native runtime running, the runtime reports `READY` and `/eve/v1/health`
-   ready, and the web host reports `READY`.
+   `RUNTIME_UNAVAILABLE`, as it should.
+   Agent phase 1 (the runbook's traffic switch) then runs against main's own
+   EVE runtime: `services/agent-runtime` from the main checkout, built with
+   `eve build` and started with `eve start` on a loopback port in fixture mode
+   (`EVE_EVAL_FIXTURE_MODE=true`, `FORGE_ENVIRONMENT=development`). Rust with
+   `FORGE_RUST_AGENT_TRANSPORT=eve` and `EVE_AGENT_RUNTIME_URL` pointing at it
+   reports `READY`, serves main's issue snapshot and lists the EVE-era thread.
+   A new thread's turn runs end to end through EVE: `run.created`,
+   `run.routing-resolved` (runtime kind `eve`), `run.started`,
+   `assistant.delta`, `assistant.message`, `run.usage` (source `eve`) and
+   `run.completed`. Fixture mode bypasses Forge channel authentication with a
+   fixed principal and answers with a mock model, so channel-token auth and a
+   real provider call are not exercised here. Those stay in the staging
+   qualification. Then, with the native transport and the native runtime
+   running, the runtime reports `READY` and `/eve/v1/health` ready, and the web
+   host reports `READY`.
 8. A user seeded by main signs in on Rust with their password. Rust's
    `GET /api/workspace/issues` returns the same snapshot as main's
    `readCanonicalIssues` for the same user: workspace, user, all six records
@@ -4651,11 +4664,18 @@ passed, 0 failed):
    orders records by number only, so equal numbers in different teams have no
    defined order; Rust breaks those ties by id. The check compares in
    (number, id) order and requires Rust's numbers to be non-decreasing.
-9. Rust lists the EVE-era thread and leaves its EVE session untouched. Under
-   the native transport, Rust refuses to start work from an EVE session
-   ("needs migration") without saving a checkpoint; the existing
-   `legacy_and_foreign_cursors_and_malformed_approvals_cannot_start_work` test
-   covers that path.
+9. Rust lists the EVE-era thread. Under the native transport, a new turn on
+   that thread fails closed over HTTP: the stream ends in `run.failed` with no
+   assistant output and no `run.usage`. The run row ends `failed`, the
+   runtime journal (`forge_runtime`) is unchanged, and the thread keeps its EVE
+   runtime kind and session ID for the later import. The native runtime
+   refuses the EVE cursor ("needs migration"), but that text does not reach the
+   user. The coordinator treats the refusal as a broken stream, posts
+   "connection was interrupted… resumed" once, retries, and then fails with
+   "Forge could not complete this run." That is the reference coordinator's
+   behaviour, so it is left as is and listed as a caveat in the runbook. The
+   unit test `legacy_and_foreign_cursors_and_malformed_approvals_cannot_start_work`
+   covers the runtime side.
 10. Rust accepts a new issue after cutover.
 11. Application rollback: with Rust stopped, main's code reads all seven issues,
     including the one Rust wrote. Dropping `forge_hosted` leaves every public
@@ -4670,9 +4690,10 @@ Log: `.forge/rust-rewrite/milestone-5-rehearsal.log` (exit 0). Report:
 
 Not rehearsed:
 
-- Importing EVE conversations into the native journal. No import exists, and
-  the native client refuses EVE sessions. This was sent to the orchestrator as
-  its own session. The runbook keeps the EVE transport until it exists.
+- Importing EVE conversations into the native journal. Session 5b builds it.
+  The runbook keeps the EVE transport (agent phase 1) until the import has
+  proven what runbook phase 5 lists.
+- EVE with real channel tokens and a real model. Fixture mode replaces both.
 - A production-sized copy. The data set is small and synthetic. Timing for a
   real `pg_dump` and for the two migrations is unknown.
 - The guarded production migrator (`runSerializedMigrations`) itself. Its
@@ -4786,3 +4807,16 @@ credentials and is a separate authorized step.
 
 `rust/reference-inventory.json` was regenerated: `apps/forge/scripts` gained
 one source file, the rehearsal helper `rust-cutover-rehearsal.mjs`.
+
+#### Gate fix: the runtime's placeholder `/ready`
+
+The first full gate run of this milestone failed one Rust test:
+`forge-agent-runtime --test http`,
+`admission_retries_and_ordered_stream_replay_preserve_ids_without_repeating_generation`.
+It still asserted the run router's old `/ready` placeholder, which always
+answered 503 `rewrite-not-qualified`. This milestone removed that placeholder
+when it added the real `/health/ready` and `/eve/v1/health` on the operations
+router. The assertion now checks that `/ready` is gone (404). Readiness itself
+is asserted in `tests/operations.rs`: 503 when unconfigured or unisolated,
+200 `ready` when configured. The same run also failed the inventory check,
+before the regeneration above. Every other step passed.

@@ -119,9 +119,9 @@ function changed(before, after) {
   return [...names].filter((name) => !isDeepStrictEqual(before[name], after[name])).sort()
 }
 
-function background(command, args, env, log) {
+function background(command, args, env, log, cwd = root) {
   const child = spawn(command, args, {
-    cwd: root,
+    cwd,
     env: { ...baseEnv, ...env },
     stdio: ["ignore", openSync(join(work, log), "a"), openSync(join(work, log), "a")],
   })
@@ -156,6 +156,58 @@ async function json(url, init) {
 function stop(child) {
   if (child.exitCode === null) child.kill("SIGTERM")
   return new Promise((done) => (child.exitCode === null ? child.once("exit", done) : done()))
+}
+
+async function signIn(origin, account, workspaceId) {
+  const response = await fetch(`${origin}/api/auth/sign-in/email`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin },
+    body: JSON.stringify({ email: account.email, password: account.password }),
+  })
+  const cookie = (response.headers.get("set-cookie") ?? "").split(";")[0]
+  const headers = { cookie, origin, "content-type": "application/json" }
+  await json(`${origin}/api/auth/organization/set-active`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ organizationId: workspaceId }),
+  })
+  return { status: response.status, cookie, headers }
+}
+
+/** Starts a turn and reads its event stream to the end (bounded). */
+async function runTurn(origin, headers, threadId, message) {
+  const response = await fetch(`${origin}/api/agent/runs`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ threadId, message, selectionMode: "auto" }),
+    signal: AbortSignal.timeout(120_000),
+  })
+  const text = await response.text()
+  const events = [...text.matchAll(/^event: (.+)$/gm)].map((match) => match[1])
+  return { status: response.status, text, events }
+}
+
+/**
+ * Main's own EVE runtime, built from the main checkout and served on
+ * loopback in its eval fixture mode: a mock model and no provider keys.
+ */
+async function startEve() {
+  const directory = join(main, "services/agent-runtime")
+  for (const name of [".env", ".env.local", "services/agent-runtime/.env"])
+    if (existsSync(join(main, name))) throw new Error(`${name} exists in the main checkout; the rehearsal reads no env files.`)
+  const env = { FORGE_ENVIRONMENT: "development", EVE_EVAL_FIXTURE_MODE: "true" }
+  must("node", ["scripts/run-with-root-env.mjs", "eve", "build"], { cwd: directory, env })
+  const port = await freePort()
+  background(
+    "node",
+    ["scripts/run-with-root-env.mjs", "eve", "start"],
+    { ...env, PORT: String(port), HOST: "127.0.0.1", NITRO_HOST: "127.0.0.1", NITRO_PORT: String(port) },
+    "eve-runtime.log",
+    directory
+  )
+  const origin = `http://127.0.0.1:${port}`
+  await waitFor(`${origin}/eve/v1/health`)
+  return origin
 }
 
 async function rehearse() {
@@ -296,38 +348,63 @@ async function rehearse() {
     FORGE_AGENT_CHANNEL_SECRET: channel,
     FORGE_AGENT_CAPABILITY_SECRET: secret(),
     FORGE_AGENT_MODEL_ACCESS_SECRET: secret(),
+    // Auto selection routes to a managed model, so a turn reaches the runtime
+    // boundary. No provider is called: EVE's fixture model answers in phase 1,
+    // and the native runtime refuses the EVE thread before any model call.
+    OPENAI_API_KEY: "fixture-managed-key",
+    FORGE_MANAGED_OPENAI_MODELS: "gpt-5",
   }
-  // Phase 1 keeps the EVE transport. No EVE deployment runs here, so the
-  // runtime boundary must hold readiness back rather than report READY.
-  const eveWeb = background(
-    bin("forge-server"),
-    [],
-    { ...webEnv, FORGE_RUST_AGENT_TRANSPORT: "eve", FORGE_NATIVE_AGENT_RUNTIME_URL: "" },
-    "web-eve.log"
-  )
+  // Phase 1 keeps the EVE transport. Without an EVE deployment, the runtime
+  // boundary must hold readiness back rather than report READY.
+  const phaseOneEnv = {
+    ...webEnv,
+    FORGE_RUST_AGENT_TRANSPORT: "eve",
+    FORGE_NATIVE_AGENT_RUNTIME_URL: "",
+  }
+  const noEve = background(bin("forge-server"), [], phaseOneEnv, "web-no-eve.log")
   await waitFor(`${origin}/api/health/live`)
-  const eveReady = await json(`${origin}/api/health/ready`)
-  check("EVE transport with no EVE deployment is RUNTIME_UNAVAILABLE", eveReady.status === 503 && eveReady.body.code === "RUNTIME_UNAVAILABLE", { body: eveReady.body })
-  await stop(eveWeb)
+  const noEveReady = await json(`${origin}/api/health/ready`)
+  check("EVE transport with no EVE deployment is RUNTIME_UNAVAILABLE", noEveReady.status === 503 && noEveReady.body.code === "RUNTIME_UNAVAILABLE", { body: noEveReady.body })
+  await stop(noEve)
+
+  // Phase 1 against main's own EVE runtime.
+  const eveOrigin = await startEve()
+  const eveRuntimeReady = await json(`${eveOrigin}/health/ready`)
+  check("main's EVE runtime is ready", eveRuntimeReady.status === 200 && eveRuntimeReady.body.code === "READY", { body: eveRuntimeReady.body })
+  const phaseOne = background(bin("forge-server"), [], { ...phaseOneEnv, EVE_AGENT_RUNTIME_URL: eveOrigin }, "web-phase1.log")
+  await waitFor(`${origin}/api/health/live`)
+  const phaseOneReady = await json(`${origin}/api/health/ready`)
+  check("phase 1: Rust web on the EVE transport is READY", phaseOneReady.status === 200 && phaseOneReady.body.code === "READY", { body: phaseOneReady.body })
+  const phaseOneSession = await signIn(origin, ada, seeded.workspaceId)
+  const phaseOneIssues = await json(`${origin}/api/workspace/issues`, { headers: phaseOneSession.headers })
+  check("phase 1: Rust serves main's issue snapshot", phaseOneIssues.status === 200 && isDeepStrictEqual(comparable(phaseOneIssues.body), comparable(mainIssues)))
+  const eveThreads = await json(`${origin}/api/agent/threads`, { headers: phaseOneSession.headers })
+  check("phase 1: Rust lists the EVE-era thread", eveThreads.status === 200 && JSON.stringify(eveThreads.body).includes(seeded.agentThread.id))
+  const newThread = await json(`${origin}/api/agent/threads`, {
+    method: "POST",
+    headers: phaseOneSession.headers,
+    body: JSON.stringify({ title: "Phase 1 on EVE" }),
+  })
+  const turn = newThread.status === 201
+    ? await runTurn(origin, phaseOneSession.headers, newThread.body.id, "Summarize my workspace")
+    : { status: newThread.status, events: [], text: JSON.stringify(newThread.body) }
+  writeFileSync(join(work, "phase1-turn.txt"), turn.text)
+  const phaseOneRun = sql(appUrl, `SELECT coalesce(string_agg(execution_kind||'|'||state, ','), '') FROM agent_runs WHERE thread_id='${newThread.body?.id ?? "00000000-0000-0000-0000-000000000000"}'`)
+  check("phase 1: a new agent turn runs through main's EVE runtime", turn.status === 200 && !turn.events.includes("transport.error") && /completed/.test(phaseOneRun), {
+    status: turn.status,
+    events: [...new Set(turn.events)],
+    run: phaseOneRun,
+  })
+  await stop(phaseOne)
 
   const web = background(bin("forge-server"), [], webEnv, "web.log")
   await waitFor(`${origin}/api/health/live`)
   const ready = await json(`${origin}/api/health/ready`)
   check("Rust web ready (config, database, receipts, forge_hosted, native runtime)", ready.status === 200 && ready.body.code === "READY", { body: ready.body })
 
-  const signIn = await fetch(`${origin}/api/auth/sign-in/email`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin },
-    body: JSON.stringify({ email: ada.email, password: ada.password }),
-  })
-  const cookie = (signIn.headers.get("set-cookie") ?? "").split(";")[0]
-  check("main's password hash signs in on Rust", signIn.status === 200 && cookie.includes("session_token"), { status: signIn.status })
-  const headers = { cookie, origin, "content-type": "application/json" }
-  await json(`${origin}/api/auth/organization/set-active`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ organizationId: seeded.workspaceId }),
-  })
+  const session = await signIn(origin, ada, seeded.workspaceId)
+  check("main's password hash signs in on Rust", session.status === 200 && session.cookie.includes("session_token"), { status: session.status })
+  const { headers } = session
   const rustIssues = await json(`${origin}/api/workspace/issues`, { headers })
   const numbers = (rustIssues.body.records ?? []).map((record) => record.issue.number)
   const sameIssues =
@@ -343,6 +420,27 @@ async function rehearse() {
   const threads = await json(`${origin}/api/agent/threads`, { headers })
   const listed = JSON.stringify(threads.body).includes(seeded.agentThread.id)
   check("Rust lists the EVE-era agent thread", threads.status === 200 && listed, { status: threads.status })
+  // Phase 2 (native) must fail closed on EVE conversations until they are imported.
+  const runsBefore = sql(appUrl, `SELECT count(*) FROM agent_runs WHERE thread_id='${seeded.agentThread.id}'`)
+  const journalBefore = snapshot(runtimeUrl, ["forge_runtime"])
+  const refused = await runTurn(origin, headers, seeded.agentThread.id, "Continue this conversation")
+  writeFileSync(join(work, "native-eve-turn.txt"), refused.text)
+  const runsAfter = sql(appUrl, `SELECT count(*) FROM agent_runs WHERE thread_id='${seeded.agentThread.id}' AND state <> 'failed'`)
+  // The runtime refuses the EVE cursor ("needs migration"). The coordinator
+  // sees a broken stream, retries once, then fails the run generically, so
+  // the refusal text does not reach the client.
+  check(
+    "native transport refuses to continue an EVE thread",
+    refused.status === 200 &&
+      refused.events.at(-1) === "run.failed" &&
+      !refused.events.some((event) => event.startsWith("assistant.") || event === "run.usage"),
+    { status: refused.status, events: [...new Set(refused.events)] }
+  )
+  check(
+    "the refusal leaves no live run and writes no runtime checkpoint",
+    Number(runsAfter) === Number(runsBefore) && changed(journalBefore, snapshot(runtimeUrl, ["forge_runtime"])).length === 0,
+    { runsBefore, runsAfter }
+  )
   const eveThread = sql(appUrl, `SELECT runtime_kind||'|'||runtime_session_id FROM agent_threads WHERE id='${seeded.agentThread.id}'`)
   check("EVE thread left untouched for the later import", eveThread === `eve|${seeded.agentThread.runtimeSessionId}`)
 
