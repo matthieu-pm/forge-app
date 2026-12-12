@@ -22,12 +22,13 @@ None of these is decided. The recommendation is what the rehearsal supports.
 | D1 | Where the Rust web server and the native runtime run. The TS app is on Vercel; `forge-server` is a long-running axum binary that also proxies WebSocket upgrades. | A container host with health checks on `/api/health/ready`, at least two instances, in the same region as Neon (`eu-west-2`). |
 | D2 | How traffic moves from TS to Rust on `app.forgenow.tech`. | A reverse proxy or edge rewrite that flips in seconds and flips back the same way. Not a DNS change, whose TTL makes rollback slow. |
 | D3 | Live switch or maintenance window. | Live switch. Both apps run on the same schema at once (rehearsed: each reads the other's writes). Only background jobs must run on exactly one side (phase 3). |
-| D4 | Agent transport. The native runtime refuses EVE sessions, and the EVE import is still being built (session 5b). | Agent phase 1 (phase 3 here) uses `FORGE_RUST_AGENT_TRANSPORT=eve` against the existing EVE deployment. Agent phase 2, the native switch, is phase 5: separately authorized, after the import has proven what phase 5 lists. |
+| D4 | Agent transport. Each transport refuses the other's cursors; `forge-hosted eve-import` (5b, PR #87) moves EVE threads to native. | Agent phase 1 (phase 3 here) uses `FORGE_RUST_AGENT_TRANSPORT=eve` against the existing EVE deployment. Agent phase 2, the native switch and import, is phase 5: separately authorized, after a rehearsal on a copy of production. |
 | D5 | Migration policy on main. Main's migrator refuses a journal with rows it does not have, so once 0079/0080 are in production, main cannot migrate until it carries them. | Merge the two migration files (and only them) into main before phase 1, and freeze new migrations on main until TS is retired. |
 | D6 | Desktop signing and release. | Developer ID identity of the Electron team, notarization credentials, a production updater keypair and CI changes, all per the 4e list. Each is its own [AUTH]. |
 | D7 | When to stop publishing the Electron Squirrel `zip`. | Keep publishing it until the Electron fleet is gone. Dropping it needs the four-artifact rule relaxed; decide later, separately. |
 | D8 | Where cutover backups live and for how long. They hold user data. | Neon branch plus an encrypted `pg_dump` in a private bucket, kept until TS is retired and 30 days after. |
 | D9 | When TS is retired (phase 6). | After two weeks on Rust with no rollback trigger, and after D5's freeze is lifted. |
+| D10 | How agent starts are paused during phase 5's window. No built-in switch exists. | Return 503 for `POST /api/agent/runs` at the proxy (D2), with a short notice in the app. The window is sized by the copy rehearsal. |
 
 ## Prerequisites
 
@@ -195,56 +196,94 @@ Agent work runs in two phases. **Agent phase 1** is phase 3 above: Rust serves
 traffic with `FORGE_RUST_AGENT_TRANSPORT=eve`, against the existing EVE
 deployment, so every conversation keeps working. **Agent phase 2** moves agent
 work to the native runtime. It is its own change, with its own window and its
-own authorization **[AUTH]**, and it does not start until the EVE conversation
-import (session 5b) has proven everything listed under "Import must prove". Until
-then the native transport refuses EVE conversations: the rehearsal shows the
-refusal starts no run and writes no runtime checkpoint.
+own authorization **[AUTH]**.
 
-Steps, in order. Each is its own **[AUTH]**:
+Each transport refuses the other's cursors. The native transport fails EVE
+threads closed (rehearsed: no runtime checkpoint is written, and the thread
+stays importable). The EVE transport refuses `native-v1.` cursors. So a thread
+works only on the transport that matches its cursor, and the switch and the
+import happen in one short window with agent starts paused (D10). The import
+is `forge-hosted eve-import` (milestone 5b, PR #87). It reads only the app's
+own ledger and never calls EVE. Every command prints NDJSON: one line per
+thread, then `batch` and `summary` lines. It exits 0 when clean, 2 when a
+thread failed or parity is not `ok`, and 1 on a configuration error.
+
+#### Before authorizing the window: rehearse on a copy **[AUTH]**
+
+Run the whole sequence below on a Neon branch of production (or of staging
+first), with its own runtime database. 5b ran only on disposable synthetic
+data. The copy rehearsal must record:
+
+- `plan`'s class counts, every `invalid-history` reason, and the
+  `attachmentsOmitted` and `omittedTurns` totals. Someone signs off on what
+  is lost or refused **[SIGN-OFF]**.
+- Exit 0 from `apply` and `parity`, with the counts below.
+- A rollback of the copy (the reversal below), then a re-`apply`.
+- How long `plan`, `apply` and `parity` take, to size the window.
+
+#### Before the window
 
 1. `forge-hosted migrate`, then `forge-hosted verify`, on the app database.
-   Take the app backup first. Idempotent in the rehearsal.
+   Take the app backup first **[AUTH]**. Idempotent in the rehearsal.
 2. Create the runtime database and run `forge-agent-runtime migrate` (journal
-   versions 1 to 8). Take the runtime backup right after. Deploy the runtime;
-   its `/health/ready` and `/eve/v1/health` must report ready.
-3. Run the EVE import (5b) against production, first as a dry run, then for
-   real, as its rehearsal prescribes.
-4. Switch to `FORGE_RUST_AGENT_TRANSPORT=native` with
+   versions 1 to 8). Take the runtime backup right after. Deploy the runtime.
+   Its `/health/ready` and `/eve/v1/health` must report ready **[AUTH]**.
+3. `forge-hosted eve-import migrate`, then `forge-hosted eve-import plan` over
+   all workspaces **[AUTH]**. The environment needs `DATABASE_URL`,
+   `FORGE_ENVIRONMENT`, `FORGE_RUST_RUNTIME_DATABASE_URL` and the app's blob
+   configuration (attachments are read through it). Keep the summary.
+   Require:
+   - no thread in `active-run`, `pending-input`, `invalid-cursor`,
+     `invalid-history` or `diverged`, unless it is on a list someone has
+     explicitly accepted **[SIGN-OFF]**;
+   - `actions.failed` = 0.
+
+   Threads with an open approval, question or run are refused. Finish them on
+   EVE (answer, approve, deny or cancel), then plan again. Loop-owned and
+   hosted-managed threads are skipped by design.
+
+#### In the window **[AUTH]**
+
+4. Pause agent starts (D10).
+5. Switch Rust to `FORGE_RUST_AGENT_TRANSPORT=native` with
    `FORGE_NATIVE_AGENT_RUNTIME_URL`. Web readiness then checks the native
-   runtime instead of EVE, and also checks `forge_hosted`.
-5. Keep the EVE deployment running, read-only for agent traffic, until the
-   rollback window ends. It is the rollback target.
+   runtime and `forge_hosted` instead of EVE.
+6. `eve-import apply --confirm-environment production`, with parity on (no
+   `--skip-parity`). Require exit 0, `actions.failed` = 0, and
+   `"parity":"ok"` on every `imported` line. Run `apply` again. It must report
+   `actions.changed` = 0.
+7. `eve-import parity` over all workspaces. Require exit 0,
+   `actions.mismatch` = 0, and `verified` plus `verified-advanced` equal to the
+   number of `imported` receipts.
+8. `eve-import plan` again. Require `importable`, `resumable` and
+   `rolled-back` = 0. This catches threads EVE wrote during the window.
+9. Resume agent starts. Start one turn on an imported thread and one on a new
+   thread, and check that both complete.
+10. Keep the three summaries (plan, apply, parity) with the cutover record.
 
-Import must prove, on a disposable copy and then on a Neon branch of
-production **[AUTH]**, before step 3 is authorized:
+Keep the EVE deployment running until the rollback window ends. It is the
+rollback target.
 
-- **Dry-run counts.** A dry run that writes nothing reports, per workspace:
-  EVE threads, messages, runs, tool calls and attachments found; how many
-  will import; and each one it will skip, with the reason. The real run's
-  counts must equal the dry run's.
-- **Parity checks.** For every imported conversation, the native runtime's
-  transcript equals what EVE serves: message order, roles, text, tool calls
-  and results, attachments and run outcomes. Thread metadata (title, owner,
-  workspace, timestamps) is unchanged, and the thread's `runtime_kind` and
-  session id point at the native journal. A continued conversation on native
-  sees the imported history. Spot checks are not enough; the check covers
-  every imported thread and reports mismatches by id.
-- **Idempotency and resumption.** Rerunning the import changes nothing.
-  Stopping it mid-run and restarting finishes the rest without duplicates.
-- **Isolation.** EVE's own data is only read. The import touches only the
-  threads it imports, and a refused or skipped thread stays on EVE and still
-  works under phase 1.
-- **Rollback.** A rehearsed path back to phase 1: switch the transport to
-  `eve`, and every imported thread works on EVE again with no data lost,
-  including messages written on native after the import (or a documented,
-  signed-off rule for those). The runtime database restores from its own
-  backup without touching the app database. If the import changed
-  `agent_threads`, the reverse mapping is tested too.
-- **Timing.** Duration and load on a production-sized copy, so the window can
-  be sized.
+What the import does not carry over, by design (5b): EVE's private state
+(compaction summaries, reasoning items, provider item IDs), EVE budget grants,
+child agents' internal history, attachments that are expired, deleted,
+unsupported, failing their checksum or over 2 MiB (each becomes a
+placeholder), and turns beyond the 512 KiB history budget (a marker says older
+messages were not carried over). The native runtime compacts on the first
+native turn as usual.
 
-Rollback from agent phase 2: set `FORGE_RUST_AGENT_TRANSPORT=eve` **[AUTH]**
-and run the import's rollback; then step 2 of "Rollback" below.
+#### Reversal: back to agent phase 1 **[AUTH]**
+
+1. Pause agent starts. Switch `FORGE_RUST_AGENT_TRANSPORT` back to `eve`.
+2. `eve-import rollback --confirm-environment production`. Require exit 0 and
+   no `refused` threads. Finish any open native approval or question first.
+3. A thread that native turns continued is refused, unless `--allow-diverged`
+   is given. Use it only after accepting that those native turns stay in the
+   app's thread and ledger but not in EVE's context **[SIGN-OFF]**.
+4. Resume agent starts. A later `apply` re-imports from the ledger, including
+   EVE turns added after the rollback.
+
+Then step 2 of "Rollback" below, if `forge_hosted` must go too.
 
 ### Phase 6: retire TS
 
@@ -315,13 +354,13 @@ minutes:
   rollback that happens after phase 4.
 - Under the native transport, Rust readiness also checks the `forge_hosted`
   schema, because only the native runtime uses the hosted delivery queue.
-  Phase 5 step 1 must come before step 4, or readiness reports
+  Phase 5 step 1 must come before step 5, or readiness reports
   `SCHEMA_NOT_READY`. The EVE transport does not need `forge_hosted`.
 - Under the native transport, a turn on a thread that was not imported fails
   closed, but not clearly. The user first sees "The agent runtime connection
   was interrupted", then "Forge could not complete this run." The runtime's
   "needs migration" reason is not shown. Nothing is written to the runtime
-  journal, and the thread stays importable. This is why phase 5 requires the
-  import to cover every EVE thread before the switch, not most of them.
+  journal, and the thread stays importable. This is why phase 5 runs `plan`
+  again after `apply` and requires zero importable threads.
 - Live-provider checks were not run against real accounts in milestone 5.
   "Live-provider qualification on staging" lists exactly what each needs.

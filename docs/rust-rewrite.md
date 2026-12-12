@@ -4690,9 +4690,10 @@ Log: `.forge/rust-rewrite/milestone-5-rehearsal.log` (exit 0). Report:
 
 Not rehearsed:
 
-- Importing EVE conversations into the native journal. Session 5b builds it.
-  The runbook keeps the EVE transport (agent phase 1) until the import has
-  proven what runbook phase 5 lists.
+- Importing EVE conversations into the native journal. 5b built it
+  (`forge-hosted eve-import`, PR #87, not merged here). Runbook phase 5 uses
+  its procedure: plan, switch to native, apply, parity, plan again. Running it
+  on a copy of production is a separately authorized rehearsal step.
 - EVE with real channel tokens and a real model. Fixture mode replaces both.
 - A production-sized copy. The data set is small and synthetic. Timing for a
   real `pg_dump` and for the two migrations is unknown.
@@ -4820,3 +4821,25 @@ router. The assertion now checks that `/ready` is gone (404). Readiness itself
 is asserted in `tests/operations.rs`: 503 when unconfigured or unisolated,
 200 `ready` when configured. The same run also failed the inventory check,
 before the regeneration above. Every other step passed.
+
+#### Database suites guarded for Neon (milestone 5a)
+
+Session 5a ran the 27 suites guarded for Neon against a disposable local
+Postgres (PR #86, not merged into this branch). Its numbers are copied here
+from #86. This milestone did not rerun them, and its gate below does not
+include that phase.
+
+- 25 files, 567 tests enabled: 540 passed, 6 failed, 21 not run.
+- Still skipped: `uploads` and `file-delivery` (26 tests). They write to the
+  live staging Blob store. The runbook's live-provider section covers them.
+- The 6 failures and 21 tests not run come from 3 suites that are out of date
+  with the current TS reference, not from the fixture:
+  `subscription-reconciliation` (5, fake session ID vs FOR-39),
+  `issues` (1, FOR-69's `carryover` field) and `tenant-integrity` (its
+  `beforeAll` fails on 25 tables without `forge_immutable_identity`, so 21
+  tests do not run).
+- 5a's gate on `34a3d74`: Rust 1,027/1,027, JS reference 3,103 passed and 607
+  skipped, every other step passed. It exits 1 on those 3 suites only.
+
+Once #86 merges, `rewrite:verify` exits 1 until those 3 suites are fixed or a
+decision is made about them.
